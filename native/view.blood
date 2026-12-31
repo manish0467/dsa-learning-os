@@ -115,7 +115,7 @@ fn compute_stats(s: State) -> Stats {
     for c in s.lib.cards {
         if c.kind == "Problem" { st.total += 1 }
         if c.solved > 0 { st.solved += 1 }
-        if due(c, s.day) { st.pending += 1 }
+        if due(c, s.day) || redo_due(s.lib, c.id, s.day) { st.pending += 1 }
     }
     st
 }
@@ -153,7 +153,7 @@ fn sidebar(s: State, mut v: ui.View<Msg>, compact: bool) {
             }
         }
         v.spacer("top-gap", .Fill, ui.Sizing.fixed(10.0))
-        for i in 0..7u64 {
+        for i in 0..PAGE_COUNT {
             let active = s.page == i && s.screen != "help"
             let bg = if active { ui.Color.mix_srgb(t.panel, t.accent, 0.14) } else { t.panel }
             let bd = if active { ui.Color.mix_srgb(t.panel, t.accent, 0.42) } else { t.panel }
@@ -164,7 +164,7 @@ fn sidebar(s: State, mut v: ui.View<Msg>, compact: bool) {
             v.row_ix(i, ui.Box { gap: 8.0, align: .Center, pad: ui.Insets.xy(9.0, 7.5), style: item_st }) { mut v =>
                 text(mut v, PAGES[i], if active { t.ink } else { t.dim }, 13.5)
                 v.spacer("n-sp", .Fill, .Hug)
-                if i == 2 && st.pending > 0 {
+                if i == PAGE_REVIEW && st.pending > 0 {
                     pill(mut v, "due", "${st.pending}", t.contrast, t.amber, t.amber, 10.5, true)
                 }
                 keycap(mut v, t, "k", "${i+1}", active)
@@ -213,7 +213,7 @@ fn topbar(s: State, mut v: ui.View<Msg>) {
             bold_text(mut v, "DSA OS", t.ink, 15.0)
         }
         v.row("nav", ui.Box { w: .Hug, gap: 3.0, align: .Center }) { mut v =>
-            for i in 0..7u64 {
+            for i in 0..PAGE_COUNT {
                 let active = s.page == i && s.screen != "help"
                 let bg = if active { t.surface_high } else { t.panel }
                 let bd = if active { t.border_strong } else { t.panel }
@@ -224,7 +224,7 @@ fn topbar(s: State, mut v: ui.View<Msg>) {
                 })
                 v.row_ix(i, ui.Box { w: .Hug, gap: 5.0, align: .Center, style: nav_st }) { mut v =>
                     text(mut v, PAGES[i], if active { t.ink } else { t.dim }, 12.5)
-                    if i == 2 && st.pending > 0 {
+                    if i == PAGE_REVIEW && st.pending > 0 {
                         pill(mut v, "due", "${st.pending}", t.contrast, t.amber, t.amber, 10.0, true)
                     }
                     mono(mut v, "${i+1}", if active { t.accent } else { t.dim }, 10.5)
@@ -233,7 +233,7 @@ fn topbar(s: State, mut v: ui.View<Msg>) {
             }
         }
         v.spacer("tb-sp", .Fill, .Hug)
-        if s.screen == "list" && s.page != 6 && v.width() >= 960.0 {
+        if s.screen == "list" && s.page != PAGE_ACTIVITY && v.width() >= 960.0 {
             let spec = field(mut v, t)
             v.row("search-wrap", ui.Box { w: ui.Sizing.fixed(160.0) }) { mut v =>
                 v.field("search", "Search Ctrl+F", s.query, spec, { move value => .Search(move value) })
@@ -254,14 +254,14 @@ fn filter_bar(s: State, mut v: ui.View<Msg>, compact: bool) {
     })
     v.row("filters", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
         v.row("status-seg", ui.Box { w: .Hug, gap: 2.0, align: .Center, style: shell }) { mut v =>
-            let limit: u64 = if s.page <= 1 { 5 } else { 2 }
+            let limit: u64 = if s.page == PAGE_PRACTICE || s.page == PAGE_COMPANIES { 5 } else { 2 }
             for i in 0..limit {
                 let active = s.filter == i
                 seg_btn(mut v, t, "f$i", FILTERS[i], active, if active { t.ink } else { t.dim }, .SetFilter(i))
             }
         }
         v.spacer("flt-sp", .Fill, .Hug)
-        if s.page <= 1 {
+        if s.page == PAGE_PRACTICE || s.page == PAGE_COMPANIES {
             if compact {
                 button(mut v, t, "difficulty", LEVELS[s.difficulty], false, .Difficulty)
             } else {
@@ -282,7 +282,11 @@ fn filter_bar(s: State, mut v: ui.View<Msg>, compact: bool) {
 
 fn action(c: Card, i: u64, t: Palette, primary: bool, mut v: ui.View<Msg>) {
     if c.kind == "Problem" {
-        button(mut v, t, "solve", if c.solved > 0 { "Undo solve" } else { "Log solve" }, primary, .Solve(i))
+        if c.solved > 0 {
+            button(mut v, t, "solve", "Undo solve", primary, .Solve(i))
+        } else {
+            button(mut v, t, "solve", "Log solve", primary, .Log(i))
+        }
     } else if c.kind == "Resource" {
         button(mut v, t, "open", "Open", primary, .Visit(i))
     } else {
@@ -326,10 +330,25 @@ fn detail_body(s: State, i: u64, mut v: ui.View<Msg>, inspector: bool) {
     v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
         action(c, i, t, true, mut v)
         if c.kind == "Problem" { button(mut v, t, "visit", "LeetCode", false, .Visit(i)) }
+        if c.kind == "Problem" && redo_due(s.lib, c.id, s.day) {
+            button(mut v, t, "redo-ok", "Redo done", true, .RedoOk(i))
+            button(mut v, t, "redo-fail", "Redo missed", false, .RedoFail(i))
+        }
+        if c.kind == "Topic" {
+            button(mut v, t, "check", "Done-when check", false, .Check(i))
+        }
     }
 
     // SM-2 Review Status Card (for Problems & Topics)
-    if c.kind == "Problem" || c.kind == "Topic" {
+    if c.kind == "Problem" && redo_of(s.lib, c.id) is .Some(r) {
+        v.col("redo", ui.Box { gap: 6.0, style: card_st }) { mut v =>
+            mono(mut v, "REDO LADDER", t.dim, 11.0)
+            let when = if r.due <= s.day { "Due now" } else { "In ${r.due - s.day}d" }
+            text(mut v, "Step ${r.step} · $when · +3 / +7 / +21", t.ink, 13.0)
+        }
+    }
+
+    if (c.kind == "Problem" && redo_of(s.lib, c.id).is_none()) || c.kind == "Topic" {
         v.col("sm2", ui.Box { gap: 9.0, style: card_st }) { mut v =>
             v.row("sm2-head", ui.Box { align: .Center }) { mut v =>
                 mono(mut v, "SM-2 REVIEW STATUS", t.dim, 11.0)
@@ -479,7 +498,7 @@ fn cockpit_sidebar(s: State, mut v: ui.View<Msg>) {
             let shown: u64 = 0
             for idx in 0..s.lib.cards.len() {
                 let c = s.lib.cards[idx]
-                if !due(c, s.day) { continue }
+                if !due(c, s.day) && !redo_due(s.lib, c.id, s.day) { continue }
                 let overdue = s.day - c.due
                 let tag = if overdue > 0 { "Overdue ${overdue}d" } else { "Today" }
                 let tag_c = if overdue > 0 { t.red } else { t.amber }
@@ -522,7 +541,7 @@ fn cockpit_sidebar(s: State, mut v: ui.View<Msg>) {
             }
             mono(mut v, "$today_count today · Open heatmap", t.dim, 11.0)
         }
-        v.on_click(.Page(6))
+        v.on_click(.Page(PAGE_ACTIVITY))
     }
 }
 
@@ -531,7 +550,7 @@ fn cockpit_sidebar(s: State, mut v: ui.View<Msg>) {
 fn form(s: State, mut v: ui.View<Msg>) {
     let t = s.t
     let spec = field(mut v, t)
-    let importing = s.page == 1
+    let importing = s.page == PAGE_COMPANIES
     let card_st = v.style(ui.Style {
         bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 10.0,
         pad: ui.Insets.all(16.0)
@@ -544,12 +563,12 @@ fn form(s: State, mut v: ui.View<Msg>) {
             v.field("path", "/home/…/questions.csv", s.link, spec, { move value => .Link(move value) })
             text(mut v, "Imports merge by LeetCode slug. Your solves and notes are kept.", t.dim, 12.5)
         } else {
-            if s.page == 0 || s.page == 5 {
-                let label = if s.page == 0 { "LeetCode URL or slug (optional)" } else { "Resource URL (https://)" }
+            if s.page == PAGE_PRACTICE || s.page == PAGE_LIBRARY {
+                let label = if s.page == PAGE_PRACTICE { "LeetCode URL or slug (optional)" } else { "Resource URL (https://)" }
                 v.field("link", label, s.link, spec, { move value => .Link(move value) })
             }
             v.field("topic", "Topic or category", s.topic, spec, { move value => .Topic(move value) })
-            if s.page == 0 {
+            if s.page == PAGE_PRACTICE {
                 v.row("levels", ui.Box { gap: 7.0 }) { mut v =>
                     for i in 1..4u64 { button(mut v, t, LEVELS[i], LEVELS[i], s.level == i, .Level(i)) }
                 }
@@ -651,17 +670,49 @@ fn activity(s: State, mut v: ui.View<Msg>) {
         }
         text(mut v, "Each column is one week. Today is at the bottom right.", t.dim, 12.5)
     }
+    v.col("cf-card", ui.Box { gap: 8.0, style: card_st }) { mut v =>
+        bold_text(mut v, "Codeforces rating", t.ink, 15.0)
+        if s.lib.ratings.is_empty() {
+            text(mut v, "Run dsaos cf HANDLE to store public rating history.", t.dim, 13.0)
+        } else {
+            let latest = latest_rating(s.lib)
+            let who = if s.lib.cf_handle == "" { "Codeforces" } else { s.lib.cf_handle.clone() }
+            mono(mut v, "$who · latest $latest · ${checkpoint_label(latest)}", t.ink, 13.5)
+            text(mut v, "Checkpoints: 1200 ~Sep 2027 · 1400 ~Dec 2027 · 1600 ~Mar 2028 · 1900 ~Jun 2028", t.dim, 12.5)
+            let shown: u64 = 0
+            let n = s.lib.ratings.len()
+            let start = if n > 8 { n - 8 } else { 0 }
+            for i in start..n {
+                let r = s.lib.ratings[i]
+                mono(mut v, "${r.rating}  ${r.name}", t.dim, 12.0)
+                shown += 1
+            }
+        }
+    }
 }
 
 // ─── Queue & Up Next Spotlight ──────────────────────────────────────────────
 
 fn queue(s: State, mut v: ui.View<Msg>, split_mode: bool) {
     let t = s.t
-    if s.page == 1 { companies(s, mut v) }
+    if s.page == PAGE_COMPANIES { companies(s, mut v) }
+    if s.page == PAGE_TODAY {
+        let week = roadmap_week(s.day, s.start)
+        let note = if before_start(s.day, s.start) { " · ${start_note(s.start)}" } else { "" }
+        let banner = v.style(ui.Style {
+            bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 8.0,
+            pad: ui.Insets.all(12.0)
+        })
+        v.col("today-banner", ui.Box { gap: 4.0, style: banner }) { mut v =>
+            bold_text(mut v, "Week $week$note", t.ink, 16.0)
+            text(mut v, "Due redos first, then up to ${s.daily} new Roadmap v4 problem(s) for this week.", t.dim, 12.5)
+        }
+    }
     if s.rows.is_empty() {
-        if s.page == 1 && s.lib.entries.is_empty() { return }
-        let empty = if s.page == 2 && s.query == "" && s.filter == 0 { "All caught up. Solves come back for review tomorrow." }
-            else if s.page == 4 && s.query == "" { "Add a technology to start tracking your stack." }
+        if s.page == PAGE_COMPANIES && s.lib.entries.is_empty() { return }
+        let empty = if s.page == PAGE_TODAY && s.query == "" { "Nothing queued. Import Roadmap v4 or wait for the next redo." }
+            else if s.page == PAGE_REVIEW && s.query == "" && s.filter == 0 { "All caught up. Solves come back for review tomorrow." }
+            else if s.page == PAGE_TECH && s.query == "" { "Add a technology to start tracking your stack." }
             else { "No matches. Try another search or filter." }
         let empty_st = v.style(ui.Style {
             bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 8.0,
@@ -691,7 +742,7 @@ fn queue(s: State, mut v: ui.View<Msg>, split_mode: bool) {
         let r = s.rows[j]
         let i = r.index
         let c = s.lib.cards[i]
-        let next = j == 0 && !r.done && s.page <= 1
+        let next = j == 0 && !r.done && (s.page == PAGE_PRACTICE || s.page == PAGE_COMPANIES || s.page == PAGE_TODAY)
         let is_sel = split_mode && s.selected == i
         let style = if next { hero_st } else if is_sel { selected_st } else { row_st }
         let pad = if next { ui.Insets.xy(14.0, 12.0) } else { ui.Insets.xy(13.0, 9.0) }
@@ -741,7 +792,13 @@ fn queue(s: State, mut v: ui.View<Msg>, split_mode: bool) {
                     ui.Color.mix_srgb(t.bg, lc, 0.14), ui.Color.mix_srgb(t.bg, lc, 0.36), 11.5, false)
             }
             if next && wide && !split_mode { button(mut v, t, "details", "Details", false, .Select(i)) }
-            if s.page == 2 { button(mut v, t, "review", "Review", true, .Select(i)) }
+            if s.page == PAGE_REVIEW {
+                if redo_due(s.lib, c.id, s.day) {
+                    button(mut v, t, "redo-ok", "Redo done", true, .RedoOk(i))
+                } else {
+                    button(mut v, t, "review", "Review", true, .Select(i))
+                }
+            }
             else { action(c, i, t, next, mut v) }
         }
     }
@@ -764,7 +821,7 @@ fn shortcuts(s: State, mut v: ui.View<Msg>) {
     })
     v.col("sc-pages", ui.Box { gap: 8.0, style: card_st }) { mut v =>
         mono(mut v, "WORKSPACE PAGES", t.dim, 11.0)
-        for i in 0..7u64 {
+        for i in 0..PAGE_COUNT {
             button(mut v, t, PAGES[i], "Ctrl+${i+1}    ${PAGES[i]}", s.page == i, .Page(i))
         }
     }
@@ -773,11 +830,74 @@ fn shortcuts(s: State, mut v: ui.View<Msg>) {
         mono(mut v, "Ctrl+L       Cycle layout (Queue / Split / Cockpit)", t.accent, 12.5)
         mono(mut v, "Ctrl+F       Focus search", t.ink, 12.5)
         mono(mut v, "Ctrl+N       Add item or import CSV", t.ink, 12.5)
-        mono(mut v, "Ctrl+Enter   Open first result, toggle solve, or submit", t.ink, 12.5)
+        mono(mut v, "Ctrl+Enter   Open first result, undo solve, submit form", t.ink, 12.5)
         mono(mut v, "Ctrl+S       Save current study note", t.ink, 12.5)
         mono(mut v, "Esc          Back to list", t.ink, 12.5)
         mono(mut v, "Ctrl+R       Reload Omarchy theme and local data", t.ink, 12.5)
         mono(mut v, "Ctrl+Q / W   Quit", t.ink, 12.5)
+    }
+}
+
+fn attempt_form(s: State, mut v: ui.View<Msg>) {
+    let t = s.t
+    if s.selected >= s.lib.cards.len() { return }
+    let c = s.lib.cards[s.selected]
+    let spec = field(mut v, t)
+    let card_st = v.style(ui.Style {
+        bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 10.0,
+        pad: ui.Insets.all(16.0)
+    })
+    v.col("attempt-card", ui.Box { gap: 11.0, style: card_st }) { mut v =>
+        bold_text(mut v, if s.redo_log { "Log redo" } else { "Log solve" }, t.ink, 18.0)
+        text(mut v, c.title, t.dim, 13.5)
+        text(mut v, "Minutes spent", t.dim, 13.0)
+        v.field("minutes", "25", s.minutes, spec, { move value => .Minutes(move value) })
+        v.row("flags", ui.Box { gap: 8.0 }) { mut v =>
+            button(mut v, t, "hint", if s.hint { "Hint used" } else { "No hint" }, s.hint, .Hint)
+            button(mut v, t, "sol", if s.solution { "Read solution" } else { "No solution" }, s.solution, .Solution)
+        }
+        text(mut v, "Pattern note", t.dim, 13.0)
+        v.field("pattern", "Two pointers, hash map…", s.pattern, spec, { move value => .Pattern(move value) })
+        text(mut v, "A hint or solution schedules a redo in 3 days. Ctrl+Enter saves.", t.dim, 12.5)
+        v.row("attempt-act", ui.Box { gap: 8.0 }) { mut v =>
+            button(mut v, t, "commit", "Save attempt", true, .Commit)
+            button(mut v, t, "cancel", "Cancel", false, .Back)
+        }
+    }
+}
+
+fn check_screen(s: State, mut v: ui.View<Msg>) {
+    let t = s.t
+    let card_st = v.style(ui.Style {
+        bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 10.0,
+        pad: ui.Insets.all(16.0)
+    })
+    let mins = s.check_left / 60
+    let secs = s.check_left % 60
+    let pad = if secs < 10 { "0" } else { "" }
+    v.col("check-card", ui.Box { gap: 11.0, style: card_st }) { mut v =>
+        bold_text(mut v, "Done-when check", t.ink, 18.0)
+        mono(mut v, "$mins:$pad$secs left", if s.check_left == 0 { t.red } else { t.amber }, 22.0)
+        text(mut v, "Solve both Medium problems in 25 minutes. Pass marks the topic Done.", t.dim, 13.0)
+        if card_index(s.lib, s.check_a) is .Some(ai) {
+            let a = s.lib.cards[ai]
+            v.row("ca", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                text(mut v, a.title, t.ink, 14.0)
+                button(mut v, t, "open-a", "LeetCode", false, .Visit(ai))
+            }
+        }
+        if card_index(s.lib, s.check_b) is .Some(bi) {
+            let b = s.lib.cards[bi]
+            v.row("cb", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                text(mut v, b.title, t.ink, 14.0)
+                button(mut v, t, "open-b", "LeetCode", false, .Visit(bi))
+            }
+        }
+        v.row("check-act", ui.Box { gap: 8.0 }) { mut v =>
+            button(mut v, t, "pass", "Pass", true, .Pass)
+            button(mut v, t, "fail", "Fail", false, .Fail)
+            button(mut v, t, "cancel", "Cancel", false, .Back)
+        }
     }
 }
 
@@ -786,7 +906,7 @@ fn shortcuts(s: State, mut v: ui.View<Msg>) {
 fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cockpit_mode: bool) {
     let t = s.t
     let list = s.screen == "list"
-    let can_add = s.page != 2 && s.page != 6
+    let can_add = s.page != PAGE_TODAY && s.page != PAGE_REVIEW && s.page != PAGE_ACTIVITY
     let pad: f32 = if full { 18.0 } else { 12.0 }
 
     v.col("main", ui.Box { h: .Fill, gap: 11.0, pad: ui.Insets.all(pad) }) { mut v =>
@@ -795,18 +915,21 @@ fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cock
             if !list { button(mut v, t, "back", "Back", false, .Back) }
             else if !full && !cockpit_mode { button(mut v, t, "menu", "Menu", false, .Help) }
             bold_text(mut v, if s.screen == "help" { "Shortcuts" } else { PAGES[s.page] }, t.ink, 22.0)
-            if list && s.page <= 1 {
+            if list && (s.page == PAGE_PRACTICE || s.page == PAGE_COMPANIES) {
                 pill(mut v, "meta", "Problems: ${s.rows.len()} · Unsolved first", t.dim, t.panel, t.border, 11.5, true)
+            }
+            if list && s.page == PAGE_TODAY {
+                pill(mut v, "meta", "Week ${roadmap_week(s.day, s.start)} · ${s.rows.len()} queued", t.dim, t.panel, t.border, 11.5, true)
             }
             v.spacer("expand", .Fill, .Hug)
             if !cockpit_mode && full { layout_switcher(s, mut v) }
             if can_add && list {
-                button(mut v, t, "add", if s.page == 1 { "Import CSV" } else { "+ Add" }, true, .New)
+                button(mut v, t, "add", if s.page == PAGE_COMPANIES { "Import CSV" } else { "+ Add" }, true, .New)
             }
         }
 
         // Search & segmented filters
-        if list && s.page != 6 {
+        if list && s.page != PAGE_ACTIVITY {
             if !cockpit_mode || v.width() < 960.0 {
                 v.row("tools", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
                     let spec = field(mut v, t)
@@ -825,8 +948,10 @@ fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cock
             v.col("content", ui.Box { gap: if list { 6.0 } else { 12.0 } }) { mut v =>
                 if s.screen == "help" { shortcuts(s, mut v) }
                 else if s.screen == "new" { form(s, mut v) }
+                else if s.screen == "attempt" { attempt_form(s, mut v) }
+                else if s.screen == "check" { check_screen(s, mut v) }
                 else if s.screen == "detail" { detail(s, mut v) }
-                else if s.page == 6 { activity(s, mut v) }
+                else if s.page == PAGE_ACTIVITY { activity(s, mut v) }
                 else { queue(s, mut v, split_mode) }
             }
         }
@@ -838,7 +963,7 @@ fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cock
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let t = s.t
     let list = s.screen == "list"
-    let can_add = s.page != 2 && s.page != 6
+    let can_add = s.page != PAGE_TODAY && s.page != PAGE_REVIEW && s.page != PAGE_ACTIVITY
     let cmd = ui.Mods { cmd: true }
     v.key(.Char { ch: 'q' }, cmd, .Quit)
     v.key(.Char { ch: 'w' }, cmd, .Quit)
@@ -846,8 +971,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'l' }, cmd, .CycleLayout)
     v.key(.F { n: 1 }, ui.Mods {}, .Help)
     v.key(.Escape, ui.Mods {}, .Back)
-    for i in 0..7u64 { v.key(.Char { ch: 49u32 + i.to_u32() }, cmd, .Page(i)) }
-    if list && s.page != 6 {
+    for i in 0..PAGE_COUNT { v.key(.Char { ch: 49u32 + i.to_u32() }, cmd, .Page(i)) }
+    if list && s.page != PAGE_ACTIVITY {
         v.key(.Char { ch: 'f' }, cmd, .Find)
         if can_add { v.key(.Char { ch: 'n' }, cmd, .New) }
         if !s.rows.is_empty() { v.key(.Enter, cmd, .Select(s.rows[s.offset].index)) }
@@ -855,14 +980,16 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     if s.screen == "detail" {
         v.key(.Char { ch: 's' }, cmd, .Save)
         if s.selected < s.lib.cards.len() && s.lib.cards[s.selected].kind == "Problem" {
-            v.key(.Enter, cmd, .Solve(s.selected))
+            if s.lib.cards[s.selected].solved == 0 { v.key(.Enter, cmd, .Log(s.selected)) }
+            else { v.key(.Enter, cmd, .Solve(s.selected)) }
         }
     }
     if s.screen == "new" { v.key(.Enter, cmd, .Create) }
+    if s.screen == "attempt" { v.key(.Enter, cmd, .Commit) }
 
     let bg = surface(mut v, t.bg)
     let full = v.width() >= 730.0 && v.height() > 435.0
-    let split_active = s.layout == 1 && list && s.page != 6 && v.width() >= 920.0
+    let split_active = s.layout == 1 && list && s.page != PAGE_ACTIVITY && v.width() >= 920.0
     let cockpit_active = s.layout == 2 && full
 
     if cockpit_active {

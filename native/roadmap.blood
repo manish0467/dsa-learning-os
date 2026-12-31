@@ -1,0 +1,282 @@
+namespace dsaos
+
+pub const ROADMAP: str = "Roadmap v4"
+pub const DEFAULT_START: i64 = 20878
+pub const CHECK_SECS: u64 = 25 * 60
+
+pub struct CfRow {
+    contest_id: i64
+    name: str
+    rating: i64
+    at: i64
+}
+
+pub fn start_day() -> i64 needs { sql.Db } {
+    let n = get_pref("start_day", DEFAULT_START.to_u64()).to_i64()
+    if n > 0 { n } else { DEFAULT_START }
+}
+
+pub fn daily_new() -> u64 needs { sql.Db } {
+    get_pref("daily_new", 1)
+}
+
+pub fn week_tag(topic: str) -> i64 {
+    let t = topic.trim()
+    if t.len() < 2 { return 0 }
+    let first = t.byte(0)
+    if first != 'W' && first != 'w' { return 0 }
+    let n: i64 = 0
+    let digits: u64 = 0
+    let i: u64 = 1
+    while i < t.len() && digits < 3 {
+        let b = t.byte(i)
+        if b < '0' || b > '9' { break }
+        n = n * 10 + (b - '0').to_i64()
+        digits += 1
+        i += 1
+    }
+    if digits == 0 { 0 } else { n }
+}
+
+pub fn roadmap_week(day: i64, start: i64) -> i64 {
+    if day < start { return 1 }
+    (day - start) / 7 + 1
+}
+
+pub fn before_start(day: i64, start: i64) -> bool {
+    day < start
+}
+
+pub fn start_note(start: i64) -> str {
+    if start < std.time.CIVIL_MIN_DAY || start > std.time.CIVIL_MAX_DAY { return "starts soon" }
+    let d = std.time.civil_from_days(start)
+    let day = d.day.to_u64()
+    "starts ${std.time.month_short(d.month)} $day"
+}
+
+pub fn on_roadmap(lib: Library, card: i64) -> bool {
+    for e in lib.entries {
+        if e.card == card && e.company == ROADMAP { return true }
+    }
+    false
+}
+
+pub fn redo_of(lib: Library, card: i64) -> Option<Redo> {
+    for r in lib.redos {
+        if r.card == card { return .Some(r) }
+    }
+    .None
+}
+
+pub fn redo_due(lib: Library, card: i64, day: i64) -> bool {
+    match redo_of(lib, card) {
+        .Some(r) => r.due > 0 && r.due <= day
+        .None => false
+    }
+}
+
+pub fn next_redo_span(step: i64) -> i64 {
+    if step <= 1 { 3 } else if step == 2 { 7 } else { 21 }
+}
+
+pub fn schedule_redo(card: i64, day: i64, step: i64) needs { sql.Db } fails { sql.Error } {
+    let due = day + next_redo_span(step)
+    let _ = sql"INSERT INTO redos(card,due,step) VALUES($card,$due,$step) ON CONFLICT(card) DO UPDATE SET due=excluded.due, step=excluded.step".exec()?
+}
+
+pub fn clear_redo(card: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM redos WHERE card=$card".exec()?
+}
+
+pub fn record_attempt(card: i64, day: i64, minutes: i64, hint: i64, solution: i64, pattern: str, kind: str) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO attempts(card,day,minutes,hint,solution,pattern,kind) VALUES($card,$day,$minutes,$hint,$solution,$pattern,$kind)".exec()?
+}
+
+pub fn apply_attempt(c: Card, day: i64, minutes: i64, hint: bool, solution: bool, pattern: str, redo: bool) needs { sql.Db } fails { sql.Error } {
+    let h: i64 = if hint { 1 } else { 0 }
+    let s: i64 = if solution { 1 } else { 0 }
+    let kind = if redo { "redo" } else { "solve" }
+    record_attempt(c.id, day, minutes, h, s, pattern.trim(), kind)?
+    if redo {
+        if hint || solution { schedule_redo(c.id, day, 1)? }
+        else {
+            match redo_step(c.id) {
+                .Some(step) => {
+                    if step >= 3 { clear_redo(c.id)? }
+                    else { schedule_redo(c.id, day, step + 1)? }
+                }
+                .None => {}
+            }
+        }
+        return
+    }
+    if c.solved == 0 { solve(c, day)? }
+    if hint || solution {
+        schedule_redo(c.id, day, 1)?
+        let _ = sql"UPDATE cards SET due=0 WHERE id=${c.id}".exec()?
+    }
+}
+
+fn redo_step(card: i64) -> Option<i64> needs { sql.Db } {
+    let val: Option<i64> = try sql"SELECT step FROM redos WHERE card=$card".scalar<i64>()
+    val
+}
+
+pub fn fail_redo(card: i64, day: i64) needs { sql.Db } fails { sql.Error } {
+    record_attempt(card, day, 0, 1, 0, "", "redo")?
+    schedule_redo(card, day, 1)?
+}
+
+pub fn new_solves_today(lib: Library, day: i64) -> u64 {
+    let n: u64 = 0
+    for a in lib.attempts {
+        if a.day == day && a.kind == "solve" && on_roadmap(lib, a.card) { n += 1 }
+    }
+    if n > 0 { return n }
+    for e in lib.events {
+        if e.day == day && e.grade == -1 && on_roadmap(lib, e.card) { n += 1 }
+    }
+    n
+}
+
+pub fn topic_match(problem_topic: str, tag: str) -> bool {
+    let needle = std.text.ascii_lower_str(tag.trim())
+    if needle == "" { return false }
+    std.text.ascii_lower_str(problem_topic).contains(needle)
+}
+
+pub fn pick_check(lib: Library, tag: str) -> Vec<i64> {
+    let ids: Vec<i64> = []
+    for c in lib.cards {
+        if c.kind != "Problem" || c.solved > 0 || c.level != "Medium" { continue }
+        if !topic_match(c.topic, tag) { continue }
+        ids.push(c.id)
+        if ids.len() >= 2 { break }
+    }
+    move ids
+}
+
+pub fn save_check(topic: i64, day: i64, a: i64, b: i64, passed: bool) needs { sql.Db } fails { sql.Error } {
+    let p: i64 = if passed { 1 } else { 0 }
+    sql.tx_write(|mut tx: sql.Tx| {
+        let _ = tx.exec(sql"INSERT INTO checks(topic,day,a,b,passed) VALUES($topic,$day,$a,$b,$p)")?
+        if passed {
+            let _ = tx.exec(sql"UPDATE cards SET stage=3, due=$day WHERE id=$topic")?
+        }
+    })?
+}
+
+pub fn valid_handle(handle: str) -> bool {
+    let h = handle.trim()
+    if h.len() < 3 || h.len() > 24 { return false }
+    for c in h.chars() {
+        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+            return false
+        }
+    }
+    true
+}
+
+pub fn parse_cf(body: str) -> Vec<CfRow> fails { std.json.Bad, std.Malformed } {
+    let cur = std.json.Cursor.new(std.bytes.of_str(body))
+    let status = cur.field("status")?.as_str()?
+    if status != "OK" { fail std.Malformed { at: 0 } }
+    let result = cur.field("result")?
+    let rows: Vec<CfRow> = []
+    while result.next_elem()? is .Some(item) {
+        rows.push(CfRow {
+            contest_id: item.i64_or("contestId", 0)?
+            name: item.str_or("contestName", "")?
+            rating: item.i64_or("newRating", 0)?
+            at: item.i64_or("ratingUpdateTimeSeconds", 0)?
+        })
+    }
+    if rows.is_empty() { fail std.Malformed { at: 0 } }
+    move rows
+}
+
+pub fn store_ratings(handle: str, rows: Vec<CfRow>) needs { sql.Db } fails { sql.Error } {
+    sql.tx_write(|mut tx: sql.Tx| {
+        for r in rows {
+            let _ = tx.exec(sql"INSERT INTO cf_ratings(handle,contest_id,name,rating,at) VALUES($handle,${r.contest_id},${r.name},${r.rating},${r.at}) ON CONFLICT(handle,contest_id) DO UPDATE SET name=excluded.name, rating=excluded.rating, at=excluded.at")?
+        }
+    })?
+    set_text("cf_handle", handle)?
+}
+
+pub fn latest_rating(lib: Library) -> i64 {
+    if lib.ratings.is_empty() { return 0 }
+    lib.ratings[lib.ratings.len() - 1].rating
+}
+
+pub fn checkpoint_label(rating: i64) -> str {
+    if rating >= 1900 { "1900 reached" }
+    else if rating >= 1600 { "next 1900 ~Jun 2028" }
+    else if rating >= 1400 { "next 1600 ~Mar 2028" }
+    else if rating >= 1200 { "next 1400 ~Dec 2027" }
+    else { "next 1200 ~Sep 2027" }
+}
+
+test "week tags and roadmap week from the start date" {
+    assert week_tag("W03 Arrays & Hashing; Blind75; NC150; CF") == 3
+    assert week_tag("W12 Graphs") == 12
+    assert week_tag("Array") == 0
+    assert week_tag("W") == 0
+    let start = DEFAULT_START
+    assert roadmap_week(start - 10, start) == 1
+    assert before_start(start - 1, start)
+    assert !before_start(start, start)
+    assert roadmap_week(start, start) == 1
+    assert roadmap_week(start + 6, start) == 1
+    assert roadmap_week(start + 7, start) == 2
+    assert roadmap_week(start + 20, start) == 3
+    assert start_note(start).contains("Mar")
+}
+
+test "redo ladder uses +3 then +7 then +21 and resets on a miss" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        let id = add("Problem", "Two Sum", "two-sum", "W01 Arrays", "Easy")?
+        let card = load()?.cards[0]
+        apply_attempt(card, 100, 25, true, false, "hash map", false)?
+        let after = load()?
+        assert after.cards[0].solved == 100
+        assert after.redos.len() == 1
+        assert after.redos[0].due == 103
+        assert after.redos[0].step == 1
+        apply_attempt(after.cards[0], 103, 18, false, false, "again", true)?
+        let second = load()?
+        assert second.redos[0].due == 110
+        assert second.redos[0].step == 2
+        apply_attempt(second.cards[0], 110, 15, false, false, "", true)?
+        let third = load()?
+        assert third.redos[0].due == 131
+        assert third.redos[0].step == 3
+        fail_redo(id, 131)?
+        let reset = load()?
+        assert reset.redos[0].due == 134
+        assert reset.redos[0].step == 1
+        apply_attempt(reset.cards[0], 134, 12, false, false, "", true)?
+        apply_attempt(load()?.cards[0], 137, 12, false, false, "", true)?
+        apply_attempt(load()?.cards[0], 144, 12, false, false, "", true)?
+        assert load()?.redos.is_empty()
+    }
+}
+
+test "Codeforces rating JSON keeps contest history" {
+    let body = "{\"status\":\"OK\",\"result\":[{\"contestId\":1,\"contestName\":\"Round 1\",\"newRating\":1400,\"ratingUpdateTimeSeconds\":10},{\"contestId\":2,\"contestName\":\"Round 2\",\"newRating\":1520,\"ratingUpdateTimeSeconds\":20}]}"
+    let rows = parse_cf(body)?
+    assert rows.len() == 2
+    assert rows[1].rating == 1520
+    assert valid_handle("tourist")
+    assert !valid_handle("x")
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        store_ratings("tourist", rows)?
+        store_ratings("tourist", rows)?
+        let lib = load()?
+        assert lib.ratings.len() == 2
+        assert latest_rating(lib) == 1520
+        assert get_text("cf_handle", "") == "tourist"
+    }
+}

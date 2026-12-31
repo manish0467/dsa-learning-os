@@ -21,6 +21,14 @@ with tempfile.TemporaryDirectory() as temp:
     env.pop("DISPLAY", None)
     env.pop("WAYLAND_DISPLAY", None)
     assert "0 / 16 solved" in run("status")
+    db = sqlite3.connect(Path(temp) / "dsaos" / "workspace.db")
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert {"cards", "targets", "entries", "events", "prefs", "attempts", "redos", "checks", "cf_ratings", "prefs_text"} <= tables
+    assert db.execute("SELECT v FROM prefs WHERE k='start_day'").fetchone() == (20878,)
+    assert db.execute("SELECT v FROM prefs WHERE k='daily_new'").fetchone() == (1,)
+    db.close()
+    run("status")
+    run("cf", "x", ok=False)
     sheet = Path(temp) / "test list.csv"
     sheet.write_text(
         "Title,Difficulty,URL,Frequency %\n"
@@ -31,6 +39,7 @@ with tempfile.TemporaryDirectory() as temp:
     db = sqlite3.connect(Path(temp) / "dsaos" / "workspace.db")
     with db:
         db.execute("UPDATE cards SET note='keep', solved=10 WHERE link='two-sum'")
+        kept = db.execute("SELECT count(*) FROM cards").fetchone()
     sheet.write_text(sheet.read_text().replace("85%", "30%"))
     run("import", "Example Inc", sheet)
     run("import", "Example B", sheet)
@@ -43,5 +52,6 @@ with tempfile.TemporaryDirectory() as temp:
     sheet.write_text(sheet.read_text().replace("33%", "101%"))
     run("import", "Bad", sheet, ok=False)
     assert db.execute("SELECT count(*) FROM targets").fetchone() == (2,)
+    assert db.execute("SELECT count(*) FROM cards").fetchone()[0] >= kept[0]
     db.close()
-    print("OK: local startup, CSV merge, persistence and invalid input")
+    print("OK: local startup, CSV merge, persistence, migration and invalid input")

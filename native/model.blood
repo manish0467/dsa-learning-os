@@ -1,19 +1,29 @@
 namespace dsaos
 
-pub const PAGES: [str; 7] = ["Practice", "Companies", "Review", "Topics", "Tech stack", "Library", "Activity"]
-pub const KINDS: [str; 7] = ["Problem", "Problem", "Problem", "Topic", "Technology", "Resource", "Problem"]
+pub const PAGES: [str; 8] = ["Today", "Practice", "Companies", "Review", "Topics", "Tech stack", "Library", "Activity"]
+pub const KINDS: [str; 8] = ["Problem", "Problem", "Problem", "Problem", "Topic", "Technology", "Resource", "Problem"]
 pub const LEVELS: [str; 4] = ["All levels", "Easy", "Medium", "Hard"]
 pub const FILTERS: [str; 5] = ["All", "Starred", "Unsolved", "Solved", "Shared"]
 pub const LAYOUTS: [str; 3] = ["Queue", "Split", "Cockpit"]
 pub const TOPIC_STAGES: [str; 4] = ["Not started", "Learning", "Revise", "Done"]
 pub const TECH_STAGES: [str; 4] = ["Wishlist", "Learning", "Building", "Comfortable"]
+pub const PAGE_COUNT: u64 = 8
+pub const PAGE_TODAY: u64 = 0
+pub const PAGE_PRACTICE: u64 = 1
+pub const PAGE_COMPANIES: u64 = 2
+pub const PAGE_REVIEW: u64 = 3
+pub const PAGE_TOPICS: u64 = 4
+pub const PAGE_TECH: u64 = 5
+pub const PAGE_LIBRARY: u64 = 6
+pub const PAGE_ACTIVITY: u64 = 7
 
 pub enum Msg {
     Quit, Reload, Page(u64), Search(str), Find, Select(u64), Inspect(u64), Back, New, Help,
     Title(str), Link(str), Topic(str), Level(u64), Create, Star(u64), Solve(u64),
     Advance(u64), Grade(u64,i64), Note(str), Save, Visit(u64), Filter, SetFilter(u64),
     Difficulty, SetDifficulty(u64), Target(str), Company(str), Offset(u64),
-    Layout(u64), CycleLayout
+    Layout(u64), CycleLayout, Log(u64), Minutes(str), Hint, Solution, Pattern(str),
+    Commit, RedoOk(u64), RedoFail(u64), Check(u64), Pass, Fail, Tick
 }
 
 pub struct Item {
@@ -45,6 +55,18 @@ pub struct State {
     status: str = ""
     rows: Vec<Item> = []
     offset: u64 = 0
+    minutes: str = ""
+    hint: bool = false
+    solution: bool = false
+    pattern: str = ""
+    redo_log: bool = false
+    check_topic: u64 = 0
+    check_a: i64 = 0
+    check_b: i64 = 0
+    check_started: u64 = 0
+    check_left: u64 = 0
+    start: i64 = DEFAULT_START
+    daily: u64 = 1
 }
 
 pub fn stage(c: Card) -> str {
@@ -54,6 +76,19 @@ pub fn stage(c: Card) -> str {
 
 pub fn due(c: Card, day: i64) -> bool {
     c.due > 0 && c.due <= day
+}
+
+pub fn card_index(lib: Library, id: i64) -> Option<u64> {
+    for i in 0..lib.cards.len() {
+        if lib.cards[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+fn push_row(mut s: State, i: u64, move names: str) {
+    let c = s.lib.cards[i]
+    s.rows.push(Item { index: i, title: c.title.clone(), done: c.solved > 0 && !redo_due(s.lib, c.id, s.day),
+        count: 0, names: move names, frequency: -1.0 })
 }
 
 pub fn filter_name(s: State) -> str {
@@ -82,13 +117,66 @@ pub fn sync_selection(mut s: State) {
     s.note = s.lib.cards[s.selected].note.clone()
 }
 
+fn refresh_today(mut s: State) {
+    let q = std.text.ascii_lower_str(s.query.trim())
+    let seen: Set<i64> = Set.new()
+    for i in 0..s.lib.cards.len() {
+        let c = s.lib.cards[i]
+        if c.kind != "Problem" || !redo_due(s.lib, c.id, s.day) { continue }
+        if q != "" && !std.text.ascii_lower_str("${c.title} ${c.topic} ${c.note} ${c.link}").contains(q) { continue }
+        push_row(mut s, i, "Redo")
+        seen.insert(c.id)
+    }
+    let week = roadmap_week(s.day, s.start)
+    let cap = s.daily
+    let used = new_solves_today(s.lib, s.day)
+    let left = if used >= cap { 0 } else { cap - used }
+    let added: u64 = 0
+    if left == 0 { return }
+    for i in 0..s.lib.cards.len() {
+        if added >= left { break }
+        let c = s.lib.cards[i]
+        if c.kind != "Problem" || c.solved > 0 || seen.contains(c.id) { continue }
+        if !on_roadmap(s.lib, c.id) || week_tag(c.topic) != week { continue }
+        if q != "" && !std.text.ascii_lower_str("${c.title} ${c.topic} ${c.note} ${c.link}").contains(q) { continue }
+        push_row(mut s, i, "Week $week")
+        added += 1
+    }
+}
+
+fn refresh_review(mut s: State) {
+    let q = std.text.ascii_lower_str(s.query.trim())
+    for i in 0..s.lib.cards.len() {
+        let c = s.lib.cards[i]
+        let redo = redo_due(s.lib, c.id, s.day)
+        if !due(c, s.day) && !redo { continue }
+        if s.filter == 1 && c.starred == 0 { continue }
+        if q != "" && !std.text.ascii_lower_str("${c.title} ${c.topic} ${c.note} ${c.link}").contains(q) { continue }
+        let label = if redo { "Redo" } else { "" }
+        s.rows.push(Item { index: i, title: c.title.clone(), done: false, count: 0,
+            names: label, frequency: -1.0 })
+    }
+}
+
 pub fn refresh(mut s: State) {
     s.rows.clear()
+    if s.page == PAGE_TODAY {
+        refresh_today(mut s)
+        if s.offset >= s.rows.len() { s.offset = 0 }
+        if s.screen == "list" { sync_selection(mut s) }
+        return
+    }
+    if s.page == PAGE_REVIEW {
+        refresh_review(mut s)
+        if s.offset >= s.rows.len() { s.offset = 0 }
+        if s.screen == "list" { sync_selection(mut s) }
+        return
+    }
     let q = std.text.ascii_lower_str(s.query.trim())
     let counts: Map<i64,i64> = Map.new()
     let scores: Map<i64,f64> = Map.new()
     let names: Map<i64,str> = Map.new()
-    if s.page == 0 || s.page == 1 {
+    if s.page == PAGE_PRACTICE || s.page == PAGE_COMPANIES {
         for e in s.lib.entries {
             if s.company != "" {
                 if e.company != s.company { continue }
@@ -101,11 +189,9 @@ pub fn refresh(mut s: State) {
     }
     for i in 0..s.lib.cards.len() {
         let c = s.lib.cards[i]
-        if s.page == 2 {
-            if !due(c, s.day) { continue }
-        } else if c.kind != KINDS[s.page] { continue }
+        if c.kind != KINDS[s.page] { continue }
         let n = counts.get(c.id) ?? 0
-        if s.page == 1 && n == 0 { continue }
+        if s.page == PAGE_COMPANIES && n == 0 { continue }
         if s.difficulty != 0 && c.level != LEVELS[s.difficulty] { continue }
         if s.filter == 1 && c.starred == 0 || s.filter == 2 && c.solved > 0 ||
             s.filter == 3 && c.solved == 0 || s.filter == 4 && n < 2 { continue }
@@ -114,14 +200,19 @@ pub fn refresh(mut s: State) {
         s.rows.push(Item { index: i, title: c.title.clone(), done: c.solved > 0, count: n,
             names: move labels, frequency: scores.get(c.id) ?? -1.0 })
     }
-    if s.page == 0 || s.page == 1 { s.rows.sort_by(compare) }
+    if s.page == PAGE_PRACTICE || s.page == PAGE_COMPANIES { s.rows.sort_by(compare) }
     if s.offset >= s.rows.len() { s.offset = 0 }
     if s.screen == "list" { sync_selection(mut s) }
 }
 
+pub fn load_prefs(mut s: State) needs { sql.Db } {
+    s.start = start_day()
+    s.daily = daily_new()
+}
+
 pub fn page(mut s: State, n: u64) {
     s.screen = "list"
-    s.page = n
+    s.page = n % PAGE_COUNT
     s.filter = 0
     s.difficulty = 0
     s.query = ""
@@ -139,7 +230,7 @@ test "the practice queue ranks company overlap and hides solved items on request
         lib.entries = [Entry { card:a,company:"A",frequency:90.0,active:1 },
             Entry { card:b,company:"A",frequency:30.0,active:1 },
             Entry { card:b,company:"B",frequency:20.0,active:1 }]
-        let s = State { lib: move lib, t: Palette {}, day: 12 }
+        let s = State { lib: move lib, t: Palette {}, day: 12, page: PAGE_PRACTICE }
         refresh(mut s)
         assert s.rows[0].index == 1
         s.lib.cards[1].solved = 10
