@@ -35,10 +35,59 @@ pub struct Activity {
     grade: i64
 }
 
+@derive(sql.Row)
+pub struct Attempt {
+    id: i64
+    card: i64
+    day: i64
+    minutes: i64
+    hint: i64
+    solution: i64
+    pattern: str
+    kind: str
+}
+
+@derive(sql.Row)
+pub struct Redo {
+    card: i64
+    due: i64
+    step: i64
+}
+
+@derive(sql.Row)
+pub struct Rating {
+    handle: str
+    contest_id: i64
+    name: str
+    rating: i64
+    at: i64
+}
+
+@derive(sql.Row)
+pub struct CheckRun {
+    id: i64
+    topic: i64
+    day: i64
+    a: i64
+    b: i64
+    passed: i64
+}
+
+@derive(sql.Row)
+struct TextPref {
+    k: str
+    v: str
+}
+
 pub struct Library {
     cards: Vec<Card> = []
     entries: Vec<Entry> = []
     events: Vec<Activity> = []
+    attempts: Vec<Attempt> = []
+    redos: Vec<Redo> = []
+    ratings: Vec<Rating> = []
+    checks: Vec<CheckRun> = []
+    cf_handle: str = ""
 }
 
 pub fn setup() needs { sql.Db } fails { sql.Error } {
@@ -66,6 +115,52 @@ pub fn setup() needs { sql.Db } fails { sql.Error } {
             k TEXT PRIMARY KEY, v INTEGER NOT NULL DEFAULT 0
         );
     """)?
+    migrate()?
+}
+
+// Additive and idempotent: CREATE IF NOT EXISTS plus INSERT OR IGNORE.
+// Existing cards, targets, entries, events and prefs rows stay untouched.
+pub fn migrate() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("""
+        CREATE TABLE IF NOT EXISTS attempts(
+            id INTEGER PRIMARY KEY,
+            card INTEGER NOT NULL REFERENCES cards(id),
+            day INTEGER NOT NULL,
+            minutes INTEGER NOT NULL DEFAULT 0,
+            hint INTEGER NOT NULL DEFAULT 0,
+            solution INTEGER NOT NULL DEFAULT 0,
+            pattern TEXT NOT NULL DEFAULT '',
+            kind TEXT NOT NULL DEFAULT 'solve'
+        );
+        CREATE TABLE IF NOT EXISTS redos(
+            card INTEGER PRIMARY KEY REFERENCES cards(id),
+            due INTEGER NOT NULL DEFAULT 0,
+            step INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS cf_ratings(
+            handle TEXT NOT NULL,
+            contest_id INTEGER NOT NULL,
+            name TEXT NOT NULL DEFAULT '',
+            rating INTEGER NOT NULL,
+            at INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(handle, contest_id)
+        );
+        CREATE TABLE IF NOT EXISTS checks(
+            id INTEGER PRIMARY KEY,
+            topic INTEGER NOT NULL REFERENCES cards(id),
+            day INTEGER NOT NULL,
+            a INTEGER NOT NULL,
+            b INTEGER NOT NULL,
+            passed INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS prefs_text(
+            k TEXT PRIMARY KEY,
+            v TEXT NOT NULL DEFAULT ''
+        );
+    """)?
+    let _ = sql"INSERT OR IGNORE INTO prefs(k,v) VALUES('start_day', 20878)".exec()?
+    let _ = sql"INSERT OR IGNORE INTO prefs(k,v) VALUES('daily_new', 1)".exec()?
+    let _ = sql"INSERT OR IGNORE INTO prefs_text(k,v) VALUES('cf_handle', '')".exec()?
 }
 
 pub fn get_pref(key: str, fallback: u64) -> u64 needs { sql.Db } {
@@ -81,11 +176,28 @@ pub fn set_pref(key: str, val: u64) needs { sql.Db } fails { sql.Error } {
     let _ = sql"INSERT INTO prefs(k,v) VALUES($key,$v) ON CONFLICT(k) DO UPDATE SET v=excluded.v".exec()?
 }
 
+pub fn get_text(key: str, fallback: str) -> str needs { sql.Db } {
+    let rows: Option<Vec<TextPref>> = try sql"SELECT k, v FROM prefs_text WHERE k=$key".query_as<TextPref>()
+    match rows {
+        .Some(found) => if found.is_empty() { fallback.clone() } else { found[0].v.clone() }
+        .None => fallback.clone()
+    }
+}
+
+pub fn set_text(key: str, val: str) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO prefs_text(k,v) VALUES($key,$val) ON CONFLICT(k) DO UPDATE SET v=excluded.v".exec()?
+}
+
 pub fn load() -> Library needs { sql.Db } fails { sql.Error } {
     Library {
         cards: sql"SELECT * FROM cards ORDER BY id".query_as<Card>()?
         entries: sql"SELECT e.card, e.company, e.frequency, t.active FROM entries e JOIN targets t ON t.company=e.company ORDER BY e.company".query_as<Entry>()?
         events: sql"SELECT * FROM events ORDER BY day DESC".query_as<Activity>()?
+        attempts: sql"SELECT * FROM attempts ORDER BY id DESC".query_as<Attempt>()?
+        redos: sql"SELECT * FROM redos ORDER BY due, card".query_as<Redo>()?
+        ratings: sql"SELECT * FROM cf_ratings ORDER BY at, contest_id".query_as<Rating>()?
+        checks: sql"SELECT * FROM checks ORDER BY id DESC".query_as<CheckRun>()?
+        cf_handle: get_text("cf_handle", "")
     }
 }
 
@@ -106,5 +218,28 @@ test "cards stay unique by kind and URL" {
         let again = add("Problem", "Two Sum", "two-sum", "Array", "Easy")?
         assert id == again
         assert load()?.cards.len() == 1
+    }
+}
+
+test "migration is additive and idempotent" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        let id = add("Problem", "Two Sum", "two-sum", "Array", "Easy")?
+        let _ = sql"UPDATE cards SET note='keep', solved=10 WHERE id=$id".exec()?
+        set_pref("layout", 2)?
+        setup()?
+        migrate()?
+        migrate()?
+        let lib = load()?
+        assert lib.cards.len() == 1
+        assert lib.cards[0].note == "keep"
+        assert lib.cards[0].solved == 10
+        assert get_pref("layout", 0) == 2
+        assert get_pref("start_day", 0) == 20878
+        assert get_pref("daily_new", 0) == 1
+        assert sql"SELECT count(*) FROM attempts".scalar<i64>()? == 0
+        assert sql"SELECT count(*) FROM redos".scalar<i64>()? == 0
+        assert sql"SELECT count(*) FROM cf_ratings".scalar<i64>()? == 0
+        assert sql"SELECT count(*) FROM checks".scalar<i64>()? == 0
     }
 }

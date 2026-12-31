@@ -2,7 +2,7 @@
 
 ![Practice queue with two example targets in the native Linux app](preview.png)
 
-`dsaos` is an early native desktop version for Omarchy. Open **Practice**, select a title to see the problem, then choose **LeetCode** to open it in your browser. **Log solve** records today's solve and schedules a review for tomorrow. Study notes save as you type.
+`dsaos` is an early native desktop version for Omarchy. The window opens on **Today**: due redos first, then this week's unsolved **Roadmap v4** problems. Open **Practice**, select a title to see the problem, then choose **LeetCode** to open it in your browser. **Log solve** opens a keyboard-first attempt form (minutes, hint, solution, pattern). A clean solve still schedules a review for tomorrow. Study notes save as you type.
 
 The executable uses Blood's `ui.app` and `sql.sqlite` packages. It runs locally with no account, web server, Node.js runtime or background sync.
 
@@ -45,38 +45,50 @@ The fresh workspace includes 16 general practice problems, related topics and re
 
 Imports merge by LeetCode slug and keep the highest frequency for each company and problem. Use the same company spelling and capitalization when updating a list. Pause a company to exclude it from the ranking. **Up next** highlights the first unsolved result. Company problems rank by distinct active company count, highest frequency, and title. Click a company name to view just its list; click again to clear it.
 
+The workspace migrates in place. New tables (`attempts`, `redos`, `checks`, `cf_ratings`, `prefs_text`) and default prefs (`start_day` = 2027-03-01, `daily_new` = 1) are added without rewriting existing cards, targets, entries, events or prefs.
+
+Roadmap week comes from `start_day`. Before that date the app stays on week 1 and shows a **starts Mar 1** note. A problem belongs to week `N` when its `topic` starts with `W` plus that number, for example `W03 Arrays & Hashing; Blind75; NC150; CF`. Today lists due redos, then unsolved Roadmap v4 problems for the current week, capped by `daily_new`.
+
 Headless commands (reload an already open window after importing):
 
 ```sh
 native/dsaos status
 native/dsaos import "Example Company" /absolute/path/to/questions.csv
+native/dsaos cf tourist
 ```
+
+`dsaos cf HANDLE` fetches `https://codeforces.com/api/user.rating?handle=…` with `curl`, stores contest rating history, and prints the latest rating.
 
 ## Shortcuts
 
 | Keys | Action |
 | --- | --- |
-| `Ctrl+1` … `Ctrl+7` | Practice, Companies, Review, Topics, Tech stack, Library, Activity |
+| `Ctrl+1` … `Ctrl+8` | Today, Practice, Companies, Review, Topics, Tech stack, Library, Activity |
 | `Ctrl+F` | Focus list search |
 | `Ctrl+N` | Add an item or import a CSV |
-| `Ctrl+Enter` | Open first result, submit a form, or toggle solve in a problem |
+| `Ctrl+Enter` | Open first result, submit a form, open the attempt log, or undo a solve |
 | `Ctrl+S` | Save the current note |
 | `Esc` | Return to the list |
 | `Ctrl+R` | Reload local data and colors |
 | `F1` | Show shortcuts and pages |
 | `Ctrl+Q`, `Ctrl+W` | Quit |
 
+On a problem, **Log solve** (or `Ctrl+Enter` while it is unsolved) opens the attempt form. Toggle **Hint used** and **Read solution**, enter minutes and a short pattern, then `Ctrl+Enter` to save. **Undo solve** still clears the solve. An attempt that used a hint or the solution schedules a redo in 3 days, then 7, then 21 after each clean redo. A missed redo resets to 3 days. Due redos appear on Today and Review. Topic review still uses SM-2.
+
+On a topic, **Done-when check** picks two unsolved Medium problems whose topic tag matches, starts a 25-minute timer, and records pass or fail. Pass marks the topic Done.
+
 ## Feature parity
 
 | Area | Native now | Remaining web features |
 | --- | --- | --- |
-| Practice | Search, difficulty and status filters, stars, notes, solve and undo | LeetCode sync, detailed solve metadata, editing and deletion |
+| Today | Default page, roadmap week from the start date, due redos, daily new-problem cap | Web dashboard widgets |
+| Practice | Search, difficulty and status filters, stars, notes, attempt log, solve and undo | LeetCode sync, editing and deletion |
 | Companies | CSV merge, target selection, per-company progress, ranked practice | Time windows, snapshot dates, list replacement and removal |
-| Review | Due queue, four recall grades, spaced scheduling | Full rating controls and weekly history |
-| Topics and tech stack | Create, cycle stages, write notes | Drag-and-drop board, explicit problem links, projects and attachments |
+| Review | Due queue, redo ladder, four recall grades, spaced scheduling | Full rating controls and weekly history |
+| Topics and tech stack | Create, cycle stages, write notes, 25-minute done-when check | Drag-and-drop board, explicit problem links, projects and attachments |
 | Library | Starter links, add links, search and star | Full catalog, fuzzy search and view preferences |
-| Activity | Solve streak and 12-week solve/review heatmap | Year view and weekly breakdown |
-| Data | Dedicated local SQLite file | Safe migration of existing web data |
+| Activity | Solve streak, 12-week heatmap, Codeforces rating history vs checkpoints | Year view and weekly breakdown |
+| Data | Dedicated local SQLite file with additive migrations | Safe migration of existing web data |
 
 Use the [web app](../README.md#getting-started-web) for features still in progress. Changes in one workspace do not appear in the other.
 

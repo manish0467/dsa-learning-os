@@ -14,7 +14,11 @@ fn create(mut s: State) needs { sql.Db, std.sys.Fs } fails { sql.Error } {
     let title = s.title.trim()
     if title == "" { s.status = "Enter a name first."; return }
     let link = s.link.trim()
-    if s.page == 1 {
+    if s.page == PAGE_TODAY || s.page == PAGE_REVIEW || s.page == PAGE_ACTIVITY {
+        s.status = "Open Practice, Companies, Topics, Tech stack or Library to add an item."
+        return
+    }
+    if s.page == PAGE_COMPANIES {
         let .Some(qs) = read_sheet(link) else {
             s.status = "Check the CSV path, header and data. Maximum size: 750 KiB."
             return
@@ -23,11 +27,11 @@ fn create(mut s: State) needs { sql.Db, std.sys.Fs } fails { sql.Error } {
         s.status = "Imported ${qs.len()} rows for $title."
     } else {
         let level = ""
-        if s.page == 0 {
+        if s.page == PAGE_PRACTICE {
             link = slug(if link == "" { title } else { link })
             if link == "" { s.status = "Use a LeetCode problem URL or slug."; return }
             level = LEVELS[s.level].clone()
-        } else if s.page == 5 {
+        } else if s.page == PAGE_LIBRARY {
             if !link.starts_with("https://") { s.status = "Use an https:// resource URL."; return }
         } else { link = std.text.ascii_lower_str(title) }
         let id = add(KINDS[s.page],title,link,s.topic.trim(),level)?
@@ -81,6 +85,74 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             else { cmds.focus(ui.key("root").child("main").child("tools").child("search")) }
             return
         }
+        .Log(i) => {
+            s.selected = i
+            s.note = s.lib.cards[i].note.clone()
+            s.minutes = ""
+            s.hint = false
+            s.solution = false
+            s.pattern = ""
+            s.redo_log = redo_due(s.lib, s.lib.cards[i].id, s.day)
+            s.screen = "attempt"
+            cmds.focus(main_key(s.layout).child("${s.page}-attempt-${s.offset}").child("content").child("attempt-card").child("minutes"))
+            return
+        }
+        .Minutes(text) => { s.minutes = move text; return }
+        .Hint => { s.hint = !s.hint; return }
+        .Solution => { s.solution = !s.solution; return }
+        .Pattern(text) => { s.pattern = move text; return }
+        .Commit => {
+            if s.selected >= s.lib.cards.len() { return }
+            let mins = if s.minutes.trim() == "" { 0 } else { (std.num.parse_i64(s.minutes.trim()) ?? -1) }
+            if mins < 0 { s.status = "Minutes must be a whole number."; return }
+            apply_attempt(s.lib.cards[s.selected], s.day, mins, s.hint, s.solution, s.pattern.clone(), s.redo_log)?
+            s.screen = "list"
+            s.status = if s.redo_log { "Redo saved." } else { "Solve logged." }
+        }
+        .RedoOk(i) => {
+            s.selected = i
+            s.redo_log = true
+            s.minutes = ""; s.hint = false; s.solution = false; s.pattern = ""
+            s.screen = "attempt"
+            return
+        }
+        .RedoFail(i) => {
+            fail_redo(s.lib.cards[i].id, s.day)?
+            s.status = "Redo reset to +3 days."
+        }
+        .Check(i) => {
+            let tag = s.lib.cards[i].title.clone()
+            let ids = pick_check(s.lib, tag)
+            if ids.len() < 2 {
+                s.status = "Need 2 unsolved Medium problems tagged $tag."
+                return
+            }
+            s.check_topic = i
+            s.check_a = ids[0]
+            s.check_b = ids[1]
+            s.check_started = std.sys.Clock.now()
+            s.check_left = CHECK_SECS
+            s.screen = "check"
+            cmds.after(std.time.seconds(1), .Tick)
+            return
+        }
+        .Tick => {
+            if s.screen != "check" { return }
+            let elapsed = (std.sys.Clock.now() - s.check_started) / 1000000000
+            s.check_left = if elapsed >= CHECK_SECS { 0 } else { CHECK_SECS - elapsed }
+            if s.check_left > 0 { cmds.after(std.time.seconds(1), .Tick) }
+            return
+        }
+        .Pass => {
+            save_check(s.lib.cards[s.check_topic].id, s.day, s.check_a, s.check_b, true)?
+            s.screen = "list"
+            s.status = "Topic marked Done."
+        }
+        .Fail => {
+            save_check(s.lib.cards[s.check_topic].id, s.day, s.check_a, s.check_b, false)?
+            s.screen = "list"
+            s.status = "Check recorded. Topic stays open."
+        }
         .Select(i) => {
             s.selected = i
             s.note = s.lib.cards[i].note.clone()
@@ -96,12 +168,12 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
         .Search(text) => { s.query = move text; s.offset = 0; refresh(mut s); return }
         .Offset(n) => { s.offset = n; return }
         .Filter => {
-            let limit: u64 = if s.page <= 1 { 5 } else { 2 }
+            let limit: u64 = if s.page == PAGE_PRACTICE || s.page == PAGE_COMPANIES { 5 } else { 2 }
             s.filter = (s.filter + 1) % limit
             s.offset = 0; refresh(mut s); return
         }
         .SetFilter(n) => {
-            let limit: u64 = if s.page <= 1 { 5 } else { 2 }
+            let limit: u64 = if s.page == PAGE_PRACTICE || s.page == PAGE_COMPANIES { 5 } else { 2 }
             s.filter = n % limit
             s.offset = 0; refresh(mut s); return
         }
@@ -160,7 +232,41 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
         }
     }
     s.lib = load()?
+    load_prefs(mut s)
     refresh(mut s)
+}
+
+fn fetch_cf(handle: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let url = "https://codeforces.com/api/user.rating?handle=$handle"
+    let cmd = std.sys.command("curl")
+    std.sys.arg(mut cmd, "-fsS")
+    std.sys.arg(mut cmd, "--max-time")
+    std.sys.arg(mut cmd, "20")
+    std.sys.arg(mut cmd, "-A")
+    std.sys.arg(mut cmd, "dsaos")
+    std.sys.arg(mut cmd, url)
+    std.sys.Process.run(cmd)?.stdout
+}
+
+fn run_cf(handle: str) -> u8 needs { sql.Db, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError } {
+    if !valid_handle(handle) {
+        std.sys.Stdio.eprintln("Use a Codeforces handle: 3–24 letters, digits, _ or -.")
+        return 1
+    }
+    let body: Option<str> = try fetch_cf(handle.trim())
+    let .Some(text) = body else {
+        std.sys.Stdio.eprintln("Could not fetch Codeforces ratings. Check the handle and network.")
+        return 1
+    }
+    let rows: Option<Vec<CfRow>> = try parse_cf(text)
+    let .Some(history) = rows else {
+        std.sys.Stdio.eprintln("Codeforces returned no rating history for that handle.")
+        return 1
+    }
+    store_ratings(handle.trim(), history)?
+    let latest = history[history.len() - 1].rating
+    std.sys.Stdio.write_out("$latest\n")?
+    0
 }
 
 fn start() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Process, ui.WindowHost } fails { sql.Error, std.sys.IoError } {
@@ -188,15 +294,20 @@ fn start() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, 
             return 0
         }
         let saved_layout = get_pref("layout", 0) % 3
-        let s = State { lib: load()?, t: desktop_theme(), day: today(), layout: saved_layout }
+        let s = State { lib: load()?, t: desktop_theme(), day: today(), layout: saved_layout, page: PAGE_TODAY }
+        load_prefs(mut s)
         refresh(mut s)
         if args.len() > 0 {
             if args[0] == "status" {
-                let done = sql"SELECT count(*) FROM cards WHERE solved>0".scalar<i64>()?
-                std.sys.Stdio.write_out("$done / ${s.rows.len()} solved, ${streak(s.lib,s.day)} day streak\n")?
+                let done = sql"SELECT count(*) FROM cards WHERE kind='Problem' AND solved>0".scalar<i64>()?
+                let total = sql"SELECT count(*) FROM cards WHERE kind='Problem'".scalar<i64>()?
+                std.sys.Stdio.write_out("$done / $total solved, ${streak(s.lib,s.day)} day streak\n")?
                 return 0
             }
-            std.sys.Stdio.write_out("Usage: dsaos [status | import COMPANY CSV]\n")?
+            if args[0] == "cf" && args.len() == 2 {
+                return run_cf(args[1])?
+            }
+            std.sys.Stdio.write_out("Usage: dsaos [status | import COMPANY CSV | cf HANDLE]\n")?
             return if args[0] == "--help" { 0 } else { 1 }
         }
         ui.app.run("DSAOS", 1080.0, 680.0, move s, draw,

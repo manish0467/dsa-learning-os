@@ -38,9 +38,9 @@ with tempfile.TemporaryDirectory() as temp:
         # Keep one keyboard attached. Reconnecting between actions can lose
         # keystrokes during a seat capability change.
         subprocess.run([
-            "wtype", "-s", "350", "-d", "65", *ctrl("f"), "intervals", "-s", "350",
-            *ctrl("Return"), *ctrl("Return"), "-k", "Escape", "-s", "350",
-            *ctrl("5"), *ctrl("n"), "Blood", "-s", "350", *ctrl("Return"), *ctrl("q")
+            "wtype", "-s", "350", "-d", "65", *ctrl("2"), *ctrl("f"), "intervals", "-s", "350",
+            *ctrl("Return"), *ctrl("Return"), *ctrl("Return"), "-k", "Escape", "-s", "350",
+            *ctrl("6"), *ctrl("n"), "Blood", "-s", "350", *ctrl("Return"), *ctrl("q")
         ], env=env, check=True, timeout=15)
         assert app.wait(timeout=5) == 0
         db = sqlite3.connect(runtime / "dsaos" / "workspace.db")

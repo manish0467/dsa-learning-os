@@ -56,6 +56,7 @@ pub fn solve(c: Card, day: i64) needs { sql.Db } fails { sql.Error } {
         } else {
             let _ = tx.exec(sql"UPDATE cards SET solved=0,due=0,reps=0,interval=0,ease=250 WHERE id=${c.id}")?
             let _ = tx.exec(sql"DELETE FROM events WHERE card=${c.id} AND grade=-1")?
+            let _ = tx.exec(sql"DELETE FROM redos WHERE card=${c.id}")?
         }
     })?
 }
