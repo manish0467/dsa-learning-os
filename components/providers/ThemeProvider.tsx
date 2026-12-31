@@ -13,24 +13,15 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const [theme, setTheme] = useState<Theme>("dark")
 
     useEffect(() => {
-        const stored = localStorage.getItem("theme")
-        const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches
-        const resolved: Theme = stored === "light" || stored === "dark"
-            ? stored
-            : (prefersDark ? "dark" : "light")
-        setTheme(resolved)
-        document.documentElement.classList.toggle("dark", resolved === "dark")
-        document.documentElement.classList.toggle("light", resolved === "light")
+        setTheme(document.documentElement.classList.contains("light") ? "light" : "dark")
     }, [])
 
     function toggle() {
-        setTheme((prev) => {
-            const next = prev === "dark" ? "light" : "dark"
-            localStorage.setItem("theme", next)
-            document.documentElement.classList.toggle("dark", next === "dark")
-            document.documentElement.classList.toggle("light", next === "light")
-            return next
-        })
+        const next = theme === "dark" ? "light" : "dark"
+        try { localStorage.setItem("theme", next) } catch { /* Storage may be disabled. */ }
+        document.documentElement.classList.toggle("dark", next === "dark")
+        document.documentElement.classList.toggle("light", next === "light")
+        setTheme(next)
     }
 
     return (

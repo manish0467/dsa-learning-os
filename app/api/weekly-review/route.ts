@@ -1,6 +1,4 @@
-import { getServerSession } from "next-auth";
 import { NextResponse } from "next/server";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import {
   startOfWeek,
@@ -11,11 +9,6 @@ import {
 } from "date-fns";
 
 export async function GET(req: Request) {
-  const session = await getServerSession(authOptions);
-  if (!session)
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const userId = (session.user as any).id;
-
   const url = new URL(req.url);
   const weeksBack = parseInt(url.searchParams.get("week") ?? "0");
 
@@ -25,7 +18,7 @@ export async function GET(req: Request) {
 
   const [problems, reviewSessions, topicsUpdated] = await Promise.all([
     prisma.problem.findMany({
-      where: { userId, date: { gte: weekStart, lte: weekEnd } },
+      where: { date: { gte: weekStart, lte: weekEnd } },
       include: {
         tags: { include: { tag: true } },
         topicLinks: { select: { topicId: true } },
@@ -33,12 +26,12 @@ export async function GET(req: Request) {
       orderBy: { date: "asc" },
     }),
     prisma.reviewSession.findMany({
-      where: { userId, reviewedAt: { gte: weekStart, lte: weekEnd } },
+      where: { reviewedAt: { gte: weekStart, lte: weekEnd } },
       include: { topic: { select: { id: true, name: true } } },
       orderBy: { reviewedAt: "asc" },
     }),
     prisma.dsaTopic.findMany({
-      where: { userId, lastReviewed: { gte: weekStart, lte: weekEnd } },
+      where: { lastReviewed: { gte: weekStart, lte: weekEnd } },
     }),
   ]);
 

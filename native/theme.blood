@@ -1,0 +1,66 @@
+namespace dsaos
+
+pub struct Palette {
+    bg: ui.Color = ui.Color.from_rgb(0x0f131b, 1.0)
+    panel: ui.Color = ui.Color.from_rgb(0x181c23, 1.0)
+    surface: ui.Color = ui.Color.from_rgb(0x1c2028, 1.0)
+    surface_high: ui.Color = ui.Color.from_rgb(0x262a32, 1.0)
+    border: ui.Color = ui.Color.from_rgb(0x313640, 1.0)
+    border_strong: ui.Color = ui.Color.from_rgb(0x4a5160, 1.0)
+    ink: ui.Color = ui.Color.from_rgb(0xdfe2ed, 1.0)
+    dim: ui.Color = ui.Color.from_rgb(0x9aa0b0, 1.0)
+    accent: ui.Color = ui.Color.from_rgb(0x7aa2f7, 1.0)
+    green: ui.Color = ui.Color.from_rgb(0x4de082, 1.0)
+    amber: ui.Color = ui.Color.from_rgb(0xf9bd22, 1.0)
+    red: ui.Color = ui.Color.from_rgb(0xff9999, 1.0)
+    blue: ui.Color = ui.Color.from_rgb(0x7bd0ff, 1.0)
+    contrast: ui.Color = ui.Color.from_rgb(0x0b1220, 1.0)
+}
+
+pub fn palette(raw: str) -> Palette {
+    let t = Palette {}
+    for line in raw.lines() {
+        let kv = line.split("=")
+        if kv.len() != 2 { continue }
+        let value = kv[1].trim().replace("\"","").replace("'","")
+        if !value.starts_with("#") || value.len() < 7 || !value.is_char_boundary(7) { continue }
+        let bytes = std.enc.hex_decode_vec(value[1..7]) ?? []
+        if bytes.len() != 3 { continue }
+        let color = ui.Color.srgb(bytes[0],bytes[1],bytes[2],1.0)
+        match kv[0].trim() {
+            "background" => t.bg = color
+            "foreground" => t.ink = color
+            "accent" => {
+                t.accent = color
+                let luma = bytes[0].to_u32()*299 + bytes[1].to_u32()*587 + bytes[2].to_u32()*114
+                t.contrast = ui.Color.from_rgb(if luma > 144000 { 0x101419 } else { 0xffffff }, 1.0)
+            }
+            "red" => t.red = color
+            "green" => t.green = color
+            "yellow" => t.amber = color
+            "cyan" => t.blue = color
+            _ => {}
+        }
+    }
+    t.panel = ui.Color.mix_srgb(t.bg,t.ink,0.045)
+    t.surface = ui.Color.mix_srgb(t.bg,t.ink,0.072)
+    t.surface_high = ui.Color.mix_srgb(t.bg,t.ink,0.12)
+    t.border = ui.Color.mix_srgb(t.bg,t.ink,0.18)
+    t.border_strong = ui.Color.mix_srgb(t.bg,t.ink,0.32)
+    t.dim = ui.Color.mix_srgb(t.bg,t.ink,0.68)
+    move t
+}
+
+pub fn desktop_theme() -> Palette needs { std.sys.Env, std.sys.Fs } {
+    let home = std.os.env("HOME") ?? ""
+    let root = std.os.env("XDG_STATE_HOME") ?? "$home/.local/state"
+    palette(std.sys.Fs.read_text("$root/omarchy/current/theme/colors.toml") ?? "")
+}
+
+test "Omarchy light and dark palettes" {
+    let t = palette("accent = '#223344' # key\nbackground = #ffffff\nforeground = \"#112233\"")
+    assert t.bg == ui.Color.from_rgb(0xffffff,1.0)
+    assert t.accent == ui.Color.from_rgb(0x223344,1.0)
+    assert t.contrast == t.bg
+    assert palette("accent=#bad").accent == Palette {}.accent
+}

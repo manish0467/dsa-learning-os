@@ -4,8 +4,8 @@
 
 @layer base {
   :root {
-    --font-inter: "Inter", sans-serif;
-    --font-mono: "JetBrains Mono", monospace;
+    --font-inter: "Inter Variable", sans-serif;
+    --font-mono: "JetBrains Mono Variable", monospace;
   }
 
   * {
@@ -16,8 +16,15 @@
     scroll-behavior: smooth;
   }
 
+  html.dark { color-scheme: dark; }
+
+  :focus-visible {
+    outline: 2px solid #8b7cff;
+    outline-offset: 3px;
+  }
+
   body {
-    @apply bg-zinc-50 text-zinc-900 dark:bg-[#0c0c0e] dark:text-zinc-100;
+    @apply bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100;
   }
 
   ::-webkit-scrollbar {

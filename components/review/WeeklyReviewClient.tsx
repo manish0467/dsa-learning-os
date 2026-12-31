@@ -11,7 +11,7 @@ const DIFF_COLORS = {
     Hard: "bg-rose-400",
 }
 
-export function WeeklyReviewClient({ user }: { user: any }) {
+export function WeeklyReviewClient() {
     const [weeksBack, setWeeksBack] = useState(0)
     const [data, setData] = useState<any>(null)
     const [loading, setLoading] = useState(true)

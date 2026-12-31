@@ -1,0 +1,110 @@
+namespace dsaos
+
+// `kind` separates the four libraries. An imported problem and a manual entry
+// share a card when their LeetCode slugs match.
+@derive(sql.Row)
+pub struct Card {
+    id: i64
+    kind: str
+    title: str
+    link: str
+    topic: str
+    level: str
+    note: str
+    solved: i64
+    starred: i64
+    stage: i64
+    due: i64
+    interval: i64
+    ease: i64
+    reps: i64
+}
+
+@derive(sql.Row)
+pub struct Entry {
+    card: i64
+    company: str
+    frequency: f64
+    active: i64
+}
+
+@derive(sql.Row)
+pub struct Activity {
+    day: i64
+    card: i64
+    grade: i64
+}
+
+pub struct Library {
+    cards: Vec<Card> = []
+    entries: Vec<Entry> = []
+    events: Vec<Activity> = []
+}
+
+pub fn setup() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("""
+        CREATE TABLE IF NOT EXISTS cards(
+            id INTEGER PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL,
+            link TEXT NOT NULL, topic TEXT NOT NULL, level TEXT NOT NULL,
+            note TEXT NOT NULL DEFAULT '', solved INTEGER NOT NULL DEFAULT 0,
+            starred INTEGER NOT NULL DEFAULT 0, stage INTEGER NOT NULL DEFAULT 0,
+            due INTEGER NOT NULL DEFAULT 0, interval INTEGER NOT NULL DEFAULT 0,
+            ease INTEGER NOT NULL DEFAULT 250, reps INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(kind, link)
+        );
+        CREATE TABLE IF NOT EXISTS targets(company TEXT PRIMARY KEY, active INTEGER NOT NULL DEFAULT 1);
+        CREATE TABLE IF NOT EXISTS entries(
+            card INTEGER NOT NULL REFERENCES cards(id),
+            company TEXT NOT NULL REFERENCES targets(company) ON DELETE CASCADE,
+            frequency REAL NOT NULL, PRIMARY KEY(company,card)
+        );
+        CREATE TABLE IF NOT EXISTS events(
+            day INTEGER NOT NULL, card INTEGER NOT NULL REFERENCES cards(id),
+            grade INTEGER NOT NULL, PRIMARY KEY(day,card,grade)
+        );
+        CREATE TABLE IF NOT EXISTS prefs(
+            k TEXT PRIMARY KEY, v INTEGER NOT NULL DEFAULT 0
+        );
+    """)?
+}
+
+pub fn get_pref(key: str, fallback: u64) -> u64 needs { sql.Db } {
+    let val: Option<i64> = try sql"SELECT v FROM prefs WHERE k=$key".scalar<i64>()
+    match val {
+        .Some(v) => if v >= 0 { v.to_u64() } else { fallback }
+        .None => fallback
+    }
+}
+
+pub fn set_pref(key: str, val: u64) needs { sql.Db } fails { sql.Error } {
+    let v = val.to_i64()
+    let _ = sql"INSERT INTO prefs(k,v) VALUES($key,$v) ON CONFLICT(k) DO UPDATE SET v=excluded.v".exec()?
+}
+
+pub fn load() -> Library needs { sql.Db } fails { sql.Error } {
+    Library {
+        cards: sql"SELECT * FROM cards ORDER BY id".query_as<Card>()?
+        entries: sql"SELECT e.card, e.company, e.frequency, t.active FROM entries e JOIN targets t ON t.company=e.company ORDER BY e.company".query_as<Entry>()?
+        events: sql"SELECT * FROM events ORDER BY day DESC".query_as<Activity>()?
+    }
+}
+
+pub fn add(kind: str, title: str, link: str, topic: str, level: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT OR IGNORE INTO cards(kind,title,link,topic,level) VALUES($kind,$title,$link,$topic,$level)".exec()?
+    sql"SELECT id FROM cards WHERE kind=$kind AND link=$link".scalar<i64>()?
+}
+
+pub fn today() -> i64 needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    std.time.days_from_civil(std.time.at_offset(now, std.sys.Clock.zone_offset(now) ?? 0).date)
+}
+
+test "cards stay unique by kind and URL" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        let id = add("Problem", "Two Sum", "two-sum", "Array", "Easy")?
+        let again = add("Problem", "Two Sum", "two-sum", "Array", "Easy")?
+        assert id == again
+        assert load()?.cards.len() == 1
+    }
+}

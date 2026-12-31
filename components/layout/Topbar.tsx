@@ -5,11 +5,12 @@ import { usePathname } from "next/navigation"
 const PAGE_TITLES: Record<string, { title: string; desc: string }> = {
     "/": { title: "Home", desc: "Your learning overview" },
     "/leetcode": { title: "LeetCode Tracker", desc: "Problems, patterns & notes" },
+    "/companies": { title: "Company Prep", desc: "Interview practice by company" },
     "/dsa": { title: "DSA Study Board", desc: "Topics, revision & resources" },
     "/techstack": { title: "Tech Stack", desc: "Your learning pipeline" },
     "/docs": { title: "Docs", desc: "Search and star documentation" },
     "/review": { title: "Weekly Review", desc: "Your progress by week" },
-    "/settings": { title: "Settings", desc: "Account & integrations" },
+    "/settings": { title: "Settings", desc: "Local workspace & LeetCode sync" },
 }
 
 function Kbd({ children }: { children: React.ReactNode }) {
@@ -25,7 +26,7 @@ function Kbd({ children }: { children: React.ReactNode }) {
 
 export function Topbar() {
     const pathname = usePathname()
-    const isHome = pathname === "/"
+    const hasSearch = pathname === "/" || pathname === "/docs" || pathname === "/companies"
 
     const key = Object.keys(PAGE_TITLES)
         .sort((a, b) => b.length - a.length)
@@ -40,9 +41,8 @@ export function Topbar() {
                 <h2 className="text-sm font-semibold">{meta.title}</h2>
                 {meta.desc && <p className="text-[11px] text-zinc-600 dark:text-zinc-500">{meta.desc}</p>}
             </div>
-            <div className="hidden md:flex items-center gap-3 text-[10px] text-zinc-500 dark:text-zinc-600">
-                {/* / shortcut — only shown on home page */}
-                {isHome && (
+            <div className="hidden md:flex items-center gap-3 text-[11px] text-zinc-600 dark:text-zinc-400">
+                {hasSearch && (
                     <span className="flex items-center gap-1.5">
                         <Kbd>/</Kbd>
                         <span>focus search</span>

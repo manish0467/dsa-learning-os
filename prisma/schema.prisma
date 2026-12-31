@@ -3,62 +3,19 @@ generator client {
 }
 
 datasource db {
-    provider  = "postgresql"
-    url       = env("DATABASE_URL")
-    directUrl = env("DIRECT_URL")
+    provider = "sqlite"
+    url      = "file:./workspace.db"
 }
 
-model User {
-    id               String          @id @default(cuid())
-    email            String          @unique
-    name             String?
-    image            String?
-    emailVerified    DateTime?
+model Settings {
+    id               Int @id @default(1)
     leetcodeUsername String?
-    problems         Problem[]
-    topics           DsaTopic[]
-    techStack        TechStack[]
-    accounts         Account[]
-    sessions         Session[]
-    reviewSessions   ReviewSession[]
-    docBookmarks     DocBookmark[]
-    createdAt        DateTime        @default(now())
-}
-
-model Account {
-    id                String  @id @default(cuid())
-    userId            String
-    type              String
-    provider          String
-    providerAccountId String
-    refresh_token     String? @db.Text
-    access_token      String? @db.Text
-    expires_at        Int?
-    token_type        String?
-    scope             String?
-    id_token          String? @db.Text
-    session_state     String?
-    user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-    @@unique([provider, providerAccountId])
-    @@index([userId])
-}
-
-model Session {
-    id           String   @id @default(cuid())
-    sessionToken String   @unique
-    userId       String
-    expires      DateTime
-    user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-    @@index([userId])
 }
 
 // ── Module 1: LeetCode ──────────────────────────────────────────
 
 model Problem {
     id         String         @id @default(cuid())
-    userId     String
     name       String
     url        String?
     difficulty Difficulty
@@ -72,17 +29,15 @@ model Problem {
     mistake    String?
     isContest  Boolean        @default(false)
     revisit    Boolean        @default(false)
-    notes      String?        @db.Text
-    user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+    notes      String?
     tags       ProblemTag[]
     topicLinks TopicProblem[]
     createdAt  DateTime       @default(now())
     updatedAt  DateTime       @updatedAt
 
-    @@index([userId])
-    @@index([userId, createdAt])
-    @@index([userId, date])
-    @@index([userId, revisit])
+    @@index([createdAt])
+    @@index([date])
+    @@index([revisit])
 }
 
 model Tag {
@@ -116,10 +71,9 @@ enum SolveStatus {
 
 model DsaTopic {
     id             String          @id @default(cuid())
-    userId         String
     name           String
     status         StudyStatus     @default(NotStarted)
-    notes          String?         @db.Text
+    notes          String?
     lastReviewed   DateTime?
     confidence     Int?
     order          Int             @default(0)
@@ -128,33 +82,28 @@ model DsaTopic {
     sm2Repetition  Int             @default(0)
     sm2Easiness    Float           @default(2.5)
     sm2NextReview  DateTime?
-    user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
     problems       TopicProblem[]
     resources      Resource[]
     reviewSessions ReviewSession[]
     createdAt      DateTime        @default(now())
     updatedAt      DateTime        @updatedAt
 
-    @@index([userId])
-    @@index([userId, order])
-    @@index([userId, sm2NextReview])
-    @@index([userId, lastReviewed])
+    @@index([order])
+    @@index([sm2NextReview])
+    @@index([lastReviewed])
 }
 
 model ReviewSession {
     id         String   @id @default(cuid())
-    userId     String
     topicId    String
     rating     Int // 0-5 SM-2 quality rating
     interval   Int
     easiness   Float
     reviewedAt DateTime @default(now())
-    user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
     topic      DsaTopic @relation(fields: [topicId], references: [id], onDelete: Cascade)
 
-    @@index([userId, reviewedAt])
+    @@index([reviewedAt])
     @@index([topicId, reviewedAt])
-    @@index([userId, topicId])
 }
 
 model TopicProblem {
@@ -196,22 +145,19 @@ enum ResourceType {
 
 model TechStack {
     id         String         @id @default(cuid())
-    userId     String
     name       String
     category   String?
     stage      LearnStage     @default(WantToLearn)
     confidence Int?
     notes      String?
     order      Int            @default(0)
-    user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
     resources  TechResource[]
     projects   TechProject[]
     createdAt  DateTime       @default(now())
     updatedAt  DateTime       @updatedAt
 
-    @@index([userId])
-    @@index([userId, order])
-    @@index([userId, stage])
+    @@index([order])
+    @@index([stage])
 }
 
 model TechResource {
@@ -245,15 +191,33 @@ enum LearnStage {
 
 model DocBookmark {
     id          String   @id @default(uuid())
-    userId      String
     name        String
-    url         String
+    url         String   @unique
     description String?
     category    String? // e.g. "DSA", "Language", "Framework", "Tool"
-    user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
     createdAt   DateTime @default(now())
     updatedAt   DateTime @updatedAt
 
-    @@unique([userId, url])
-    @@index([userId, createdAt])
+    @@index([createdAt])
+}
+
+// Company lists are practice material. Only the tracker records solves.
+model PrepCompany {
+    id       String     @id @default(cuid())
+    key      String     @unique
+    name     String
+    target   Boolean    @default(true)
+    lists    PrepList[]
+}
+
+model PrepList {
+    id         String      @id @default(cuid())
+    companyId  String
+    company    PrepCompany @relation(fields: [companyId], references: [id], onDelete: Cascade)
+    period     String
+    snapshot   String?
+    questions  Json
+    updatedAt  DateTime    @updatedAt
+
+    @@unique([companyId, period])
 }

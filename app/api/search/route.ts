@@ -1,6 +1,4 @@
-import { getServerSession } from "next-auth";
 import { NextResponse } from "next/server";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 export interface SearchResult {
@@ -42,27 +40,21 @@ function stageLabel(s: string): string {
 }
 
 export async function GET(req: Request) {
-  const session = await getServerSession(authOptions);
-  if (!session)
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const userId = (session.user as any).id;
-
   const { searchParams } = new URL(req.url);
   const q = searchParams.get("q")?.trim() ?? "";
 
   if (!q || q.length < 1) return NextResponse.json([]);
 
-  // Run all three DB queries in parallel
+  // SQLite LIKE (used by contains) is case-insensitive for ASCII.
   const [problems, topics, techStack, bookmarks] = await Promise.all([
     prisma.problem.findMany({
       where: {
-        userId,
         OR: [
-          { name: { contains: q, mode: "insensitive" } },
-          { pattern: { contains: q, mode: "insensitive" } },
+          { name: { contains: q } },
+          { pattern: { contains: q } },
           {
             tags: {
-              some: { tag: { name: { contains: q, mode: "insensitive" } } },
+              some: { tag: { name: { contains: q } } },
             },
           },
         ],
@@ -73,10 +65,9 @@ export async function GET(req: Request) {
     }),
     prisma.dsaTopic.findMany({
       where: {
-        userId,
         OR: [
-          { name: { contains: q, mode: "insensitive" } },
-          { notes: { contains: q, mode: "insensitive" } },
+          { name: { contains: q } },
+          { notes: { contains: q } },
         ],
       },
       select: { id: true, name: true, status: true },
@@ -85,11 +76,10 @@ export async function GET(req: Request) {
     }),
     prisma.techStack.findMany({
       where: {
-        userId,
         OR: [
-          { name: { contains: q, mode: "insensitive" } },
-          { category: { contains: q, mode: "insensitive" } },
-          { notes: { contains: q, mode: "insensitive" } },
+          { name: { contains: q } },
+          { category: { contains: q } },
+          { notes: { contains: q } },
         ],
       },
       select: { id: true, name: true, stage: true, category: true },
@@ -98,11 +88,10 @@ export async function GET(req: Request) {
     }),
     prisma.docBookmark.findMany({
       where: {
-        userId,
         OR: [
-          { name: { contains: q, mode: "insensitive" } },
-          { description: { contains: q, mode: "insensitive" } },
-          { category: { contains: q, mode: "insensitive" } },
+          { name: { contains: q } },
+          { description: { contains: q } },
+          { category: { contains: q } },
         ],
       },
       select: {

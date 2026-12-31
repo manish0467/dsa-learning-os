@@ -8,6 +8,7 @@ import {
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { DOCS_CATALOG } from "@/lib/docs-catalog"
+import { createResourceSearch, resourceDomain } from "@/lib/resource-search"
 import type { SearchResult } from "@/app/api/search/route"
 
 // ── Static docs catalog results (no API needed) ───────────────
@@ -23,15 +24,11 @@ interface DocsCatalogResult {
     badgeColor: string
 }
 
+const searchCatalog = createResourceSearch(DOCS_CATALOG)
+
 function searchDocsCatalog(q: string): DocsCatalogResult[] {
     if (!q.trim()) return []
-    const lower = q.toLowerCase()
-    return DOCS_CATALOG
-        .filter((d) =>
-            d.name.toLowerCase().includes(lower) ||
-            d.description.toLowerCase().includes(lower) ||
-            d.category.toLowerCase().includes(lower)
-        )
+    return searchCatalog(q)
         .slice(0, 4)
         .map((d) => ({
             id: `catalog-${d.url}`,
@@ -92,59 +89,61 @@ export function HomeSearch() {
     }, [])
 
     const [query, setQuery] = useState("")
-    const [loading, setLoading] = useState(false)
-    const [dbResults, setDbResults] = useState<SearchResult[]>([])
+    const [response, setResponse] = useState<{ query: string; results: SearchResult[]; failed: boolean }>()
     const [open, setOpen] = useState(false)
     const [activeIndex, setActiveIndex] = useState(0)
 
-    const debouncedQuery = useDebounce(query, 220)
+    const trimmed = query.trim()
+    const debouncedQuery = useDebounce(trimmed, 220)
+    const loading = !!trimmed && response?.query !== trimmed
+    const failed = response?.query === trimmed && response.failed
 
     // Static docs catalog results (instant, no API)
     const catalogResults = useMemo(
-        () => searchDocsCatalog(debouncedQuery),
-        [debouncedQuery]
+        () => searchDocsCatalog(trimmed),
+        [trimmed]
     )
 
     // Fetch DB results whenever debounced query changes
     useEffect(() => {
-        if (!debouncedQuery.trim()) {
-            setDbResults([])
-            setLoading(false)
-            return
-        }
-
-        setLoading(true)
+        if (!debouncedQuery) return
         const controller = new AbortController()
 
         fetch(`/api/search?q=${encodeURIComponent(debouncedQuery)}`, {
             signal: controller.signal,
         })
-            .then((r) => r.json())
-            .then((data: SearchResult[]) => {
-                setDbResults(data)
-                setLoading(false)
+            .then((r) => {
+                if (!r.ok) throw new Error()
+                return r.json()
             })
-            .catch((err) => {
-                if (err.name !== "AbortError") setLoading(false)
+            .then((data: SearchResult[]) => {
+                if (!Array.isArray(data)) throw new Error()
+                if (!controller.signal.aborted) {
+                    setResponse({ query: debouncedQuery, results: data, failed: false })
+                }
+            })
+            .catch(() => {
+                if (!controller.signal.aborted) {
+                    setResponse({ query: debouncedQuery, results: [], failed: true })
+                }
             })
 
         return () => controller.abort()
     }, [debouncedQuery])
 
-    // Merge: DB results first, then catalog results (deduplicate by label)
+    // Only bookmarks and catalog results with the same URL are duplicates.
     const allResults = useMemo(() => {
-        const seen = new Set(dbResults.map((r) => r.label.toLowerCase()))
-        const filtered = catalogResults.filter(
-            (r) => !seen.has(r.label.toLowerCase())
-        )
+        const dbResults = response?.query === trimmed ? response.results : []
+        const seen = new Set(dbResults.map(r => r.externalUrl))
+        const filtered = catalogResults.filter(r => !seen.has(r.externalUrl))
         return [...dbResults, ...filtered]
-    }, [dbResults, catalogResults])
+    }, [response, trimmed, catalogResults])
 
     // Total items including Google fallback
     const totalItems = allResults.length + 1 // +1 for Google
 
     // Reset active index when results change
-    useEffect(() => { setActiveIndex(0) }, [allResults.length, debouncedQuery])
+    useEffect(() => { setActiveIndex(0) }, [allResults])
 
     // Show/hide dropdown
     useEffect(() => {
@@ -166,7 +165,7 @@ export function HomeSearch() {
         setQuery("")
 
         // If it has an external URL (bookmark or catalog), open in new tab
-        if ("externalUrl" in result && result.externalUrl) {
+        if (result.externalUrl && resourceDomain(result.externalUrl)) {
             window.open(result.externalUrl, "_blank", "noopener,noreferrer")
             return
         }
@@ -194,7 +193,7 @@ export function HomeSearch() {
             e.preventDefault()
             if (activeIndex < allResults.length) {
                 goTo(allResults[activeIndex])
-            } else {
+            } else if (!loading) {
                 goGoogle()
             }
         } else if (e.key === "Escape") {
@@ -234,15 +233,16 @@ export function HomeSearch() {
                     onChange={(e) => setQuery(e.target.value)}
                     onKeyDown={onKeyDown}
                     onFocus={() => query.trim() && setOpen(true)}
-                    data-home-search="" placeholder="Search problems, topics, docs, tech… or anything"
-                    className="flex-1 bg-transparent text-sm text-zinc-900 dark:text-zinc-100
+                    aria-label="Search your workspace" data-home-search="" placeholder="Search problems, topics, docs, tech…"
+                    className="min-w-0 flex-1 bg-transparent text-sm text-zinc-900 dark:text-zinc-100
                      placeholder-zinc-400 dark:placeholder-zinc-600
                      outline-none caret-orange-500"
                     spellCheck={false}
                     autoComplete="off"
                 />
                 {query && (
-                    <button
+                        <button
+                            aria-label="Clear search"
                         onClick={() => { setQuery(""); setOpen(false) }}
                         className="shrink-0 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300 transition-colors"
                     >
@@ -260,6 +260,11 @@ export function HomeSearch() {
                         overflow-hidden"
                     style={{ animation: "srDropdown 130ms cubic-bezier(0.16,1,0.3,1)" }}
                 >
+                    {failed && (
+                        <p role="status" className="px-4 pt-3 text-xs text-amber-700 dark:text-amber-300">
+                            Personal results are unavailable. You can still search the library.
+                        </p>
+                    )}
                     {/* Results */}
                     {allResults.length > 0 ? (
                         <div className="max-h-[420px] overflow-y-auto overscroll-contain">
@@ -271,14 +276,14 @@ export function HomeSearch() {
                                         {group}
                                     </p>
                                     {items.map((result) => {
-                                        const flatIdx = allResults.indexOf(result as any)
+                                        const flatIdx = allResults.indexOf(result)
                                         const isActive = flatIdx === activeIndex
                                         const meta = TYPE_META[result.type]
 
                                         return (
                                             <button
                                                 key={result.id}
-                                                onClick={() => goTo(result as any)}
+                                                onClick={() => goTo(result)}
                                                 onMouseEnter={() => setActiveIndex(flatIdx)}
                                                 className={cn(
                                                     "w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors duration-75",
@@ -340,7 +345,7 @@ export function HomeSearch() {
                         </div>
                     ) : (
                         /* Empty state before Google */
-                        !loading && (
+                        !loading && !failed && (
                             <div className="px-4 pt-4 pb-2 text-xs text-zinc-500 dark:text-zinc-600">
                                 No results found in your data
                             </div>

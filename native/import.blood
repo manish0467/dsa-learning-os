@@ -1,0 +1,96 @@
+namespace dsaos
+
+pub struct Question {
+    title: str
+    level: str
+    link: str
+    topic: str
+    frequency: f64
+}
+
+fn column(rec: csv.OwnedRecord, i: u64) -> str fails { std.Malformed } {
+    if i >= rec.len() { return "" }
+    std.text.from_utf8_slice(rec.field(i))?.trim()
+}
+
+pub fn parse_sheet(data: [u8]) -> Vec<Question> fails { csv.Error, std.Malformed } {
+    let cur = csv.Cursor.new(csv.bom_len(data), 1)
+    let rec = csv.OwnedRecord.new()
+    let opts = csv.Options.rfc4180()
+    let _ = cur.next_record(data, opts, mut rec)?
+    let title = rec.len()
+    let level = rec.len()
+    let link = rec.len()
+    let freq = rec.len()
+    let topics = rec.len()
+    let len = rec.len()
+    for i in 0..len {
+        match std.text.ascii_lower_str(column(rec, i)?).replace(" ","").replace("_","") {
+            "title" | "name" | "problem" | "problemname" | "question" => title = i
+            "difficulty" | "level" => level = i
+            "link" | "url" | "problemurl" | "problemlink" | "leetcodeurl" => link = i
+            "frequency" | "frequency%" | "frequencypercent" | "freq" => freq = i
+            "topics" | "topic" | "tags" => topics = i
+            _ => {}
+        }
+    }
+    if title == len || level == len || link == len { fail std.Malformed { at: 0 } }
+    let out: Vec<Question> = []
+    while cur.next_record(data, opts, mut rec)? is .Some(row) {
+        if rec.len() == 1 && column(rec, 0)? == "" { continue }
+        let bad = std.Malformed { at: row.line }
+        if rec.len() != len || out.len() >= 4000 { fail bad }
+        let name = column(rec, title)?
+        let url = column(rec, link)?
+        let key = slug(url)
+        if !url.contains("/") || key == "" || key.len() > 220 || name == "" || name.len() > 800 { fail bad }
+        let difficulty = match std.text.ascii_lower_str(column(rec, level)?) {
+            "easy" => "Easy"
+            "medium" => "Medium"
+            "hard" => "Hard"
+            _ => { fail bad }
+        }
+        let score = column(rec, freq)?
+        let number = std.text.strip_suffix(score,"%") ?? score.clone()
+        let n = if score == "" { -1.0 } else { std.num.parse_f64(number.trim())? }
+        if !(n >= 0.0 && n <= 100.0) && score != "" { fail bad }
+        let tags = column(rec, topics)?
+        if tags.len() > 4096 { fail bad }
+        out.push(Question { title: move name, link: move key, level: move difficulty, topic: move tags, frequency: n })
+    }
+    if out.is_empty() { fail std.Malformed { at: 0 } }
+    move out
+}
+
+// Merge repeated imports. Never replace personal notes or reset progress.
+pub fn import_list(company: str, questions: Vec<Question>) needs { sql.Db } fails { sql.Error } {
+    sql.tx_write(|mut tx: sql.Tx| {
+        let _ = tx.exec(sql"INSERT OR IGNORE INTO targets(company) VALUES($company)")?
+        for q in questions {
+            let _ = tx.exec(sql"INSERT OR IGNORE INTO cards(kind,title,link,topic,level) VALUES('Problem',${q.title},${q.link},${q.topic},${q.level})")?
+            let id = tx.scalar<i64>(sql"SELECT id FROM cards WHERE kind='Problem' AND link=${q.link}")?
+            let _ = tx.exec(sql"INSERT OR IGNORE INTO entries(card,company,frequency) VALUES($id,$company,${q.frequency})")?
+            let _ = tx.exec(sql"UPDATE entries SET frequency=${q.frequency} WHERE company=$company AND card=$id AND frequency<${q.frequency}")?
+        }
+    })?
+}
+
+test "CSV handles quoted fields, duplicates and invalid URLs" {
+    let text = "Title,Difficulty,URL,Frequency %,Topics\nTwo Sum,EASY,https://leetcode.com/problems/two-sum/,70%,\"Array, Hash Map\"\n"
+    let qs = parse_sheet(std.bytes.of_str(text))?
+    assert qs[0].topic == "Array, Hash Map"
+    let invalid: Option<Vec<Question>> = try parse_sheet(std.bytes.of_str(text.replace("leetcode.com", "example.org")))
+    assert invalid.is_none()
+    let invalid_score: Option<Vec<Question>> = try parse_sheet(std.bytes.of_str(text.replace("70%", "7%0")))
+    assert invalid_score.is_none()
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        import_list("Acme", qs)?
+        import_list("Acme", qs)?
+        import_list("Orbit", qs)?
+        let lib = load()?
+        assert lib.cards.len() == 1
+        assert lib.entries.len() == 2
+        assert lib.entries[0].frequency == 70.0
+    }
+}

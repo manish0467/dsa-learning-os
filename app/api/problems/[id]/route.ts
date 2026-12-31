@@ -1,21 +1,11 @@
-import { getServerSession } from "next-auth";
 import { NextResponse } from "next/server";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
-async function getUserId() {
-  const session = await getServerSession(authOptions);
-  if (!session) return null;
-  return (session.user as any).id as string;
-}
+export const dynamic = "force-dynamic";
 
 export async function GET(_: Request, { params }: { params: { id: string } }) {
-  const userId = await getUserId();
-  if (!userId)
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const problem = await prisma.problem.findFirst({
-    where: { id: params.id, userId },
+  const problem = await prisma.problem.findUnique({
+    where: { id: params.id },
     include: {
       tags: { include: { tag: true } },
       topicLinks: { include: { topic: true } },
@@ -30,10 +20,6 @@ export async function PATCH(
   req: Request,
   { params }: { params: { id: string } },
 ) {
-  const userId = await getUserId();
-  if (!userId)
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
   const body = await req.json();
   const { tagIds, topicIds, ...data } = body;
 
@@ -73,10 +59,6 @@ export async function DELETE(
   _: Request,
   { params }: { params: { id: string } },
 ) {
-  const userId = await getUserId();
-  if (!userId)
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
   await prisma.problem.delete({ where: { id: params.id } });
   return NextResponse.json({ success: true });
 }

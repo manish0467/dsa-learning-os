@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { useRouter } from "next/navigation"
 import {
     Search, Download, CheckCircle2, XCircle, Loader2,
     ExternalLink, Lock, Pencil, X, RefreshCw
@@ -13,12 +14,12 @@ interface LCStats {
     stats: { easy: number; medium: number; hard: number; total: number }
 }
 
-export function LeetCodeSyncClient({ user }: { user: any }) {
-    // If user already has a saved username, start in locked mode
-    const [savedUsername, setSavedUsername] = useState<string | null>(user?.leetcodeUsername ?? null)
-    const [editing, setEditing] = useState(!user?.leetcodeUsername)
+export function LeetCodeSyncClient({ initialUsername }: { initialUsername: string | null }) {
+    const router = useRouter()
+    const [savedUsername, setSavedUsername] = useState(initialUsername)
+    const [editing, setEditing] = useState(!initialUsername)
 
-    const [username, setUsername] = useState(user?.leetcodeUsername ?? "")
+    const [username, setUsername] = useState(initialUsername ?? "")
     const [verifying, setVerifying] = useState(false)
     const [verified, setVerified] = useState<LCStats | null>(null)
     const [verifyError, setVerifyError] = useState("")
@@ -49,7 +50,7 @@ export function LeetCodeSyncClient({ user }: { user: any }) {
         if (!verified) return
         setSavingUsername(true)
         try {
-            const res = await fetch("/api/user", {
+            const res = await fetch("/api/settings", {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ leetcodeUsername: verified.username }),
@@ -57,7 +58,8 @@ export function LeetCodeSyncClient({ user }: { user: any }) {
             if (!res.ok) throw new Error()
             setSavedUsername(verified.username)
             setEditing(false)
-            toast.success(`LeetCode username locked to @${verified.username}`)
+            router.refresh()
+            toast.success(`Saved @${verified.username}`)
         } catch {
             toast.error("Failed to save username")
         } finally {
@@ -74,12 +76,14 @@ export function LeetCodeSyncClient({ user }: { user: any }) {
 
     async function clearUsername() {
         if (!confirm("Remove your saved LeetCode username?")) return
-        await fetch("/api/user", {
+        const res = await fetch("/api/settings", {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ leetcodeUsername: null }),
-        })
+        }).catch(() => null)
+        if (!res?.ok) return toast.error("Failed to remove username")
         setSavedUsername(null)
+        router.refresh()
         setEditing(true)
         setUsername("")
         setVerified(null)
@@ -101,6 +105,7 @@ export function LeetCodeSyncClient({ user }: { user: any }) {
             const data = await res.json()
             if (!res.ok) { toast.error(data.error ?? "Import failed", { id: toastId }); return }
             setImportResult(data)
+            router.refresh()
             toast.success(data.message, { id: toastId })
         } catch {
             toast.error("Import failed. Try again.", { id: toastId })
@@ -147,7 +152,7 @@ export function LeetCodeSyncClient({ user }: { user: any }) {
                                 <div className="flex items-center gap-3">
                                     <Lock size={14} className="text-emerald-400 shrink-0" />
                                     <div>
-                                        <p className="text-xs text-zinc-600 dark:text-zinc-500 mb-0.5">Linked account</p>
+                                        <p className="text-xs text-zinc-600 dark:text-zinc-500 mb-0.5">Saved LeetCode username</p>
                                         <p className="text-sm font-semibold text-emerald-400">@{savedUsername}</p>
                                     </div>
                                 </div>
@@ -238,7 +243,7 @@ export function LeetCodeSyncClient({ user }: { user: any }) {
                                     <button onClick={saveAndLock} disabled={savingUsername}
                                         className="w-full flex items-center justify-center gap-2 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-50">
                                         {savingUsername ? <Loader2 size={13} className="animate-spin" /> : <Lock size={13} />}
-                                        Save & Lock Username
+                                        Save username
                                     </button>
                                 </div>
                             )}
@@ -278,24 +283,13 @@ export function LeetCodeSyncClient({ user }: { user: any }) {
                     )}
 
                     <p className="text-[11px] text-zinc-600 dark:text-zinc-500 leading-relaxed">
-                        ⚠️ LeetCode doesn't have an official API. This uses their public GraphQL endpoint
+                        LeetCode doesn&apos;t have an official API. This uses their public GraphQL endpoint
                         which only returns accepted submissions. Time taken, attempts, and notes must be
                         added manually. Your username must be public on LeetCode.
                     </p>
                 </div>
             </div>
 
-            {/* Account info */}
-            <div className="bg-white dark:bg-zinc-900/50 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5">
-                <h2 className="font-semibold text-sm mb-4">Account</h2>
-                <div className="flex items-center gap-3">
-                    {user?.image && <img src={user.image} alt="" className="w-10 h-10 rounded-full" />}
-                    <div>
-                        <div className="text-sm font-medium">{user?.name}</div>
-                        <div className="text-xs text-zinc-600 dark:text-zinc-500">{user?.email}</div>
-                    </div>
-                </div>
-            </div>
         </div>
     )
 }

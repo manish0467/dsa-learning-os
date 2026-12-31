@@ -1,15 +1,11 @@
-import { getServerSession } from "next-auth"
-import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { DocsClient } from "@/components/docs/DocsClient"
 
-export default async function DocsPage() {
-    const session = await getServerSession(authOptions)
-    const userId = (session!.user as any).id
+export const metadata = { title: "Resource library · DSA Learning OS" }
 
-    // Fetch user's saved bookmarks server-side so the page hydrates instantly
+export default async function DocsPage() {
     const bookmarks = await prisma.docBookmark.findMany({
-        where: { userId },
+        select: { id: true, name: true, url: true, category: true, description: true, createdAt: true },
         orderBy: { createdAt: "desc" },
     })
 
@@ -18,7 +14,6 @@ export default async function DocsPage() {
             initialBookmarks={bookmarks.map((b) => ({
                 ...b,
                 createdAt: b.createdAt.toISOString(),
-                updatedAt: b.updatedAt.toISOString(),
             }))}
         />
     )

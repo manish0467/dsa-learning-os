@@ -15,7 +15,6 @@ export interface TagType {
 
 export interface ProblemWithTags {
   id: string;
-  userId: string;
   name: string;
   url: string | null;
   difficulty: Difficulty;
@@ -38,7 +37,6 @@ export interface ProblemWithTags {
 
 export interface DsaTopicWithRelations {
   id: string;
-  userId: string;
   name: string;
   status: StudyStatus;
   notes: string | null;
@@ -57,7 +55,6 @@ export interface DsaTopicWithRelations {
 
 export interface TechStackWithRelations {
   id: string;
-  userId: string;
   name: string;
   category: string | null;
   stage: LearnStage;

@@ -231,6 +231,12 @@ export const DOCS_CATALOG: DocEntry[] = [
 
   // ── Language ─────────────────────────────────────────────────
   {
+    name: "A Tour of Go",
+    url: "https://go.dev/tour/",
+    description: "Learn Go with interactive exercises on slices, interfaces and concurrency.",
+    category: "Language",
+  },
+  {
     name: "TypeScript",
     url: "https://www.typescriptlang.org/docs/",
     description:
@@ -505,6 +511,12 @@ export const DOCS_CATALOG: DocEntry[] = [
   },
 
   // ── Backend ───────────────────────────────────────────────────
+  {
+    name: "Backend Roadmap",
+    url: "https://roadmap.sh/backend",
+    description: "Follow a learning path through HTTP, databases, caching and API design.",
+    category: "Backend",
+  },
   {
     name: "Spring Boot",
     url: "https://docs.spring.io/spring-boot/docs/current/reference/html/",
@@ -1066,6 +1078,12 @@ export const DOCS_CATALOG: DocEntry[] = [
   },
 
   // ── CS ───────────────────────────────────────────────────────
+  {
+    name: "Teach Yourself CS",
+    url: "https://teachyourselfcs.com/",
+    description: "A self-study curriculum with textbooks and lectures on algorithms, operating systems and more.",
+    category: "CS",
+  },
   {
     name: "System Design Primer",
     url: "https://github.com/donnemartin/system-design-primer",

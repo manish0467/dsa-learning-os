@@ -1,6 +1,4 @@
-import { getServerSession } from "next-auth"
 import { NextResponse } from "next/server"
-import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 
 const LEETCODE_GRAPHQL = "https://leetcode.com/graphql"
@@ -62,9 +60,6 @@ async function lcFetch(query: string, variables: Record<string, any>) {
 
 // GET /api/leetcode-sync?username=xxx — verify username + get stats
 export async function GET(req: Request) {
-  const session = await getServerSession(authOptions)
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-
   const { searchParams } = new URL(req.url)
   const username = searchParams.get("username")
   if (!username) return NextResponse.json({ error: "Username required" }, { status: 400 })
@@ -92,10 +87,6 @@ export async function GET(req: Request) {
 
 // POST /api/leetcode-sync — import recent submissions
 export async function POST(req: Request) {
-  const session = await getServerSession(authOptions)
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  const userId = (session.user as any).id
-
   const { username, limit = 20 } = await req.json()
   if (!username) return NextResponse.json({ error: "Username required" }, { status: 400 })
 
@@ -110,7 +101,6 @@ export async function POST(req: Request) {
 
     // 2. Get existing problem names to avoid duplicates
     const existing = await prisma.problem.findMany({
-      where: { userId },
       select: { name: true },
     })
     const existingNames = new Set(existing.map((p) => p.name.toLowerCase()))
@@ -151,7 +141,6 @@ export async function POST(req: Request) {
 
         await prisma.problem.create({
           data: {
-            userId,
             name: question.title,
             url: `https://leetcode.com/problems/${sub.titleSlug}/`,
             difficulty,

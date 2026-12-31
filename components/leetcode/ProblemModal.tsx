@@ -10,12 +10,14 @@ interface Topic { id: string; name: string }
 
 export function ProblemModal({
     problem,
+    defaults,
     tags,
     onSaved,
     onDeleted,
     onClose,
 }: {
     problem: ProblemWithTags | null
+    defaults?: Pick<ProblemWithTags, "name" | "url" | "difficulty">
     tags: TagType[]
     onSaved: (p: ProblemWithTags) => void
     onDeleted: (id: string) => void
@@ -24,13 +26,13 @@ export function ProblemModal({
     const isEdit = !!problem
 
     const [form, setForm] = useState({
-        name: problem?.name ?? "",
-        url: problem?.url ?? "",
-        difficulty: problem?.difficulty ?? "Medium",
+        name: problem?.name ?? defaults?.name ?? "",
+        url: problem?.url ?? defaults?.url ?? "",
+        difficulty: problem?.difficulty ?? defaults?.difficulty ?? "Medium",
         date: problem?.date ? new Date(problem.date).toISOString().split("T")[0] : new Date().toISOString().split("T")[0],
         timeTaken: problem?.timeTaken?.toString() ?? "",
         attempts: problem?.attempts?.toString() ?? "1",
-        solved: problem?.solved ?? "",
+        solved: problem?.solved ?? (defaults ? "Yes" : ""),
         confidence: problem?.confidence?.toString() ?? "",
         rating: problem?.rating?.toString() ?? "",
         pattern: problem?.pattern ?? "",
@@ -69,6 +71,7 @@ export function ProblemModal({
         try {
             const body = {
                 ...form,
+                date: form.date ? new Date(form.date).toISOString() : null,
                 timeTaken: form.timeTaken ? parseInt(form.timeTaken) : null,
                 attempts: form.attempts ? parseInt(form.attempts) : 1,
                 confidence: form.confidence ? parseInt(form.confidence) : null,
@@ -108,7 +111,7 @@ export function ProblemModal({
     }
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+        <div role="dialog" aria-modal="true" aria-label={isEdit ? "Edit problem" : "Log problem"} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
             <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
                 <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 sticky top-0 bg-white dark:bg-zinc-900 z-10">
                     <h2 className="font-bold text-base">{isEdit ? "Edit Problem" : "Add Problem"}</h2>

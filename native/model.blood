@@ -1,0 +1,150 @@
+namespace dsaos
+
+pub const PAGES: [str; 7] = ["Practice", "Companies", "Review", "Topics", "Tech stack", "Library", "Activity"]
+pub const KINDS: [str; 7] = ["Problem", "Problem", "Problem", "Topic", "Technology", "Resource", "Problem"]
+pub const LEVELS: [str; 4] = ["All levels", "Easy", "Medium", "Hard"]
+pub const FILTERS: [str; 5] = ["All", "Starred", "Unsolved", "Solved", "Shared"]
+pub const LAYOUTS: [str; 3] = ["Queue", "Split", "Cockpit"]
+pub const TOPIC_STAGES: [str; 4] = ["Not started", "Learning", "Revise", "Done"]
+pub const TECH_STAGES: [str; 4] = ["Wishlist", "Learning", "Building", "Comfortable"]
+
+pub enum Msg {
+    Quit, Reload, Page(u64), Search(str), Find, Select(u64), Inspect(u64), Back, New, Help,
+    Title(str), Link(str), Topic(str), Level(u64), Create, Star(u64), Solve(u64),
+    Advance(u64), Grade(u64,i64), Note(str), Save, Visit(u64), Filter, SetFilter(u64),
+    Difficulty, SetDifficulty(u64), Target(str), Company(str), Offset(u64),
+    Layout(u64), CycleLayout
+}
+
+pub struct Item {
+    index: u64
+    title: str
+    done: bool
+    count: i64
+    frequency: f64
+    names: str
+}
+
+pub struct State {
+    lib: Library
+    t: Palette
+    day: i64
+    layout: u64 = 0
+    page: u64 = 0
+    screen: str = "list"
+    selected: u64 = 0
+    query: str = ""
+    filter: u64 = 0
+    difficulty: u64 = 0
+    company: str = ""
+    title: str = ""
+    link: str = ""
+    topic: str = ""
+    level: u64 = 1
+    note: str = ""
+    status: str = ""
+    rows: Vec<Item> = []
+    offset: u64 = 0
+}
+
+pub fn stage(c: Card) -> str {
+    if c.kind == "Topic" { return TOPIC_STAGES[c.stage.to_u64() % 4].clone() }
+    TECH_STAGES[c.stage.to_u64() % 4].clone()
+}
+
+pub fn due(c: Card, day: i64) -> bool {
+    c.due > 0 && c.due <= day
+}
+
+pub fn filter_name(s: State) -> str {
+    if s.filter < 5 { return FILTERS[s.filter].clone() }
+    "All"
+}
+
+fn compare(a: Item, b: Item) -> Ordering {
+    if a.done != b.done { return if a.done { .Greater } else { .Less } }
+    if a.count != b.count { return if a.count > b.count { .Less } else { .Greater } }
+    if a.frequency != b.frequency { return if a.frequency > b.frequency { .Less } else { .Greater } }
+    if a.count > 0 && a.title != b.title { return if a.title < b.title { .Less } else { .Greater } }
+    if a.index == b.index { return .Equal }
+    if a.index < b.index { .Less } else { .Greater }
+}
+
+pub fn sync_selection(mut s: State) {
+    if s.rows.is_empty() { return }
+    for r in s.rows {
+        if r.index == s.selected {
+            s.note = s.lib.cards[s.selected].note.clone()
+            return
+        }
+    }
+    s.selected = s.rows[0].index
+    s.note = s.lib.cards[s.selected].note.clone()
+}
+
+pub fn refresh(mut s: State) {
+    s.rows.clear()
+    let q = std.text.ascii_lower_str(s.query.trim())
+    let counts: Map<i64,i64> = Map.new()
+    let scores: Map<i64,f64> = Map.new()
+    let names: Map<i64,str> = Map.new()
+    if s.page == 0 || s.page == 1 {
+        for e in s.lib.entries {
+            if s.company != "" {
+                if e.company != s.company { continue }
+            } else if e.active == 0 { continue }
+            counts.insert(e.card, (counts.get(e.card) ?? 0) + 1)
+            scores.insert(e.card, std.num.max(scores.get(e.card) ?? -1.0, e.frequency))
+            let prefix = names.get(e.card) ?? ""
+            names.insert(e.card, if prefix == "" { e.company.clone() } else { "$prefix, ${e.company}" })
+        }
+    }
+    for i in 0..s.lib.cards.len() {
+        let c = s.lib.cards[i]
+        if s.page == 2 {
+            if !due(c, s.day) { continue }
+        } else if c.kind != KINDS[s.page] { continue }
+        let n = counts.get(c.id) ?? 0
+        if s.page == 1 && n == 0 { continue }
+        if s.difficulty != 0 && c.level != LEVELS[s.difficulty] { continue }
+        if s.filter == 1 && c.starred == 0 || s.filter == 2 && c.solved > 0 ||
+            s.filter == 3 && c.solved == 0 || s.filter == 4 && n < 2 { continue }
+        let labels = names.get(c.id) ?? ""
+        if q != "" && !std.text.ascii_lower_str("${c.title} ${c.topic} ${c.note} ${c.link} $labels").contains(q) { continue }
+        s.rows.push(Item { index: i, title: c.title.clone(), done: c.solved > 0, count: n,
+            names: move labels, frequency: scores.get(c.id) ?? -1.0 })
+    }
+    if s.page == 0 || s.page == 1 { s.rows.sort_by(compare) }
+    if s.offset >= s.rows.len() { s.offset = 0 }
+    if s.screen == "list" { sync_selection(mut s) }
+}
+
+pub fn page(mut s: State, n: u64) {
+    s.screen = "list"
+    s.page = n
+    s.filter = 0
+    s.difficulty = 0
+    s.query = ""
+    s.company = ""
+    s.offset = 0
+    refresh(mut s)
+}
+
+test "the practice queue ranks company overlap and hides solved items on request" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        let a = add("Problem","First","first","List","Easy")?
+        let b = add("Problem","Second","second","List","Easy")?
+        let lib = load()?
+        lib.entries = [Entry { card:a,company:"A",frequency:90.0,active:1 },
+            Entry { card:b,company:"A",frequency:30.0,active:1 },
+            Entry { card:b,company:"B",frequency:20.0,active:1 }]
+        let s = State { lib: move lib, t: Palette {}, day: 12 }
+        refresh(mut s)
+        assert s.rows[0].index == 1
+        s.lib.cards[1].solved = 10
+        s.filter = 2
+        refresh(mut s)
+        assert s.rows.len() == 1 && s.rows[0].index == 0
+    }
+}

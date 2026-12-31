@@ -1,17 +1,31 @@
 # DSA Learning OS
 
-A personal learning dashboard for tracking LeetCode progress, mastering DSA topics, and building a consistent study habit — built with Next.js, Prisma, and Supabase.
+A local, open-source workspace for LeetCode practice, DSA topics and spaced review. No account or cloud setup is required.
+
+## Linux desktop · in development
+
+The [native app](native/README.md) is the new development focus. It uses Anomaly’s Blood, SQLite and a native GPU-rendered window on Omarchy. It runs independently of Node.js and the web server.
+
+The web app remains available while the desktop app reaches [feature parity](native/README.md#feature-parity). **The two versions use separate databases.** Your existing web history stays in `prisma/workspace.db`; the native version starts with a fresh workspace. Do not point one app at the other's SQLite file.
+
+## Web app
 
 ![Next.js](https://img.shields.io/badge/Next.js-14-black?logo=next.js)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-blue?logo=typescript)
-![Prisma](https://img.shields.io/badge/Prisma-5-2D3748?logo=prisma)
+![Prisma](https://img.shields.io/badge/Prisma-6-2D3748?logo=prisma)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind-3-38bdf8?logo=tailwindcss)
 
 ---
 
-## Features
+## Web features
+
+**Resource library** — open `/docs` to search by title, topic, description or domain and star resources. The search falls back to fuzzy matching for typos. Share filtered links like `/docs#dsa` and switch between cards and a compact list. View and theme preferences stay in the browser.
+
+**Keyboard shortcuts** — `/` focuses search on the dashboard or in the library. `Ctrl/⌘ + K` opens the command palette. `Esc` clears a focused library search.
 
 **LeetCode Tracker** — log every problem you solve with difficulty, time taken, patterns, mistakes, and confidence. Tag by topic, flag for revisit, and sync directly from LeetCode.
+
+**Company Prep** — open `/companies` with `G` then `C`. Star companies, see progress for each, and filter the practice queue by company, list window, difficulty, status or shared problems. `/` focuses the queue search.
 
 **DSA Study Board** — a Kanban board to manage your DSA topics across four stages: Not Started, In Progress, Needs Revision, and Done. Drag cards between columns and attach notes and resources to each topic.
 
@@ -29,15 +43,23 @@ A personal learning dashboard for tracking LeetCode progress, mastering DSA topi
 
 ---
 
+## Using Company Prep
+
+1. Open Company Prep from the sidebar or press `G` then `C`.
+2. Pick a general practice set or import one UTF-8 CSV per company and time window. [Download the template](public/company-template.csv). The importer accepts the header formats used by [snehasishroy](https://github.com/snehasishroy/leetcode-companywise-interview-questions) and [liquidslr](https://github.com/liquidslr/leetcode-company-wise-problems). Only import data you have permission to use. No third-party company dataset is bundled or automatically fetched.
+3. Include `Title`, `Difficulty` and `Link` or `URL` (a LeetCode problem URL). `Frequency` (0–100, optional `%`) and `Topics` are optional. Quote fields containing commas. Each file is limited to 750 KiB and 4,000 data rows.
+4. Check the time window and enter the source's snapshot date if known. A 30-day window refers to that snapshot. Importing the same company and window again requires explicit replacement confirmation.
+
+The queue prioritizes unsolved problems by number of distinct selected companies, then highest reported frequency, then title. A question in multiple time windows counts once per company. Tracker entries match by LeetCode URL slug or, for entries without a recognized URL, by normalized title. Only `Solved = Yes` counts toward progress. Removing or replacing a list preserves tracker entries and notes.
+
 ## Tech Stack
 
 | Layer | Technology |
 |---|---|
 | Framework | Next.js 14 (App Router) |
 | Language | TypeScript |
-| Database | PostgreSQL via Supabase |
+| Database | SQLite |
 | ORM | Prisma |
-| Auth | NextAuth.js (Google OAuth) |
 | Styling | Tailwind CSS |
 | Rich Text | Tiptap |
 | Drag & Drop | @hello-pangea/dnd |
@@ -45,66 +67,40 @@ A personal learning dashboard for tracking LeetCode progress, mastering DSA topi
 
 ---
 
-## Getting Started
+## Getting Started (web)
 
-### Prerequisites
-
-- Node.js 18+
-- A [Supabase](https://supabase.com) project (PostgreSQL)
-- A Google OAuth app ([console.cloud.google.com](https://console.cloud.google.com))
-
-### Installation
+Use Node.js 22.12+ and npm. No `.env` file is required.
 
 ```bash
-git clone https://github.com/your-username/dsa-learning-os.git
+git clone https://github.com/Alenbosh/dsa-learning-os.git
 cd dsa-learning-os
-npm install
-```
-
-### Environment Variables
-
-Create a `.env` file in the root:
-
-```env
-DATABASE_URL=your_supabase_connection_string
-DIRECT_URL=your_supabase_direct_connection_string
-
-NEXTAUTH_SECRET=your_random_secret
-NEXTAUTH_URL=http://localhost:3000
-
-GOOGLE_CLIENT_ID=your_google_client_id
-GOOGLE_CLIENT_SECRET=your_google_client_secret
-```
-
-### Database Setup
-
-```bash
-# Apply migrations
-npx prisma migrate dev --name init
-
-# (Optional) seed default DSA topics
-npm run db:seed
-
-# Open Prisma Studio to inspect data
-npm run db:studio
-```
-
-### Run
-
-```bash
+npm ci
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Startup applies the SQLite migrations and adds the default problem tags. To run a production build locally, run `npm run build` and then `npm start`.
+
+### Where your data lives
+
+The app uses one workspace per installation. Problems, notes, reviews, company lists, bookmarks and the optional LeetCode username live in `prisma/workspace.db`. Git ignores this file. Stop the server before copying it for a backup or restoring it.
+
+**Keep the server private.** Both start commands bind to `127.0.0.1`. Anyone who can reach the server can read, change and delete data. If you host it elsewhere, provide your own access controls and persistent storage.
+
+LeetCode sync is optional. Verifying a public username or importing submissions contacts LeetCode. The tracker and study tools work without it.
+
+**Upgrading from the PostgreSQL version:** the local workspace starts empty. The app ignores previous database and OAuth settings. It never imports or modifies existing Supabase data. Keep a backup of your previous database if you need that history.
 
 ---
 
 ## Project Structure
 
 ```
+native/                 # Linux desktop app (Blood)
 app/
-├── (app)/              # Authenticated app routes
+├── (app)/              # Workspace routes
 │   ├── page.tsx        # Dashboard / Home
+│   ├── docs/           # Resources and saved bookmarks
+│   ├── companies/      # Company targets, CSV import and recommendations
 │   ├── leetcode/       # LeetCode tracker
 │   ├── dsa/            # DSA Study Board
 │   ├── review/         # Weekly Review
@@ -133,9 +129,11 @@ prisma/
 ```bash
 npm run dev          # Start dev server
 npm run build        # Generate Prisma client + build
-npm run db:push      # Push schema changes without migration
+npm run lint         # Run Next.js lint checks
+npm test             # Check local storage, catalog, search, CSV import and recommendations
+npm run db:setup     # Apply local migrations and seed default tags
 npm run db:studio    # Open Prisma Studio
-npm run db:seed      # Seed default topics
+npm run db:seed      # Seed default problem tags
 ```
 
 ---
@@ -146,7 +144,7 @@ npm run db:seed      # Seed default topics
 - [ ] Problem notes with code blocks (Tiptap editor)
 - [ ] LeetCode contest tracker
 - [ ] Export progress as PDF
-- [ ] Dark/light theme toggle
+- [x] Dark/light theme toggle
 - [ ] Shared profiles / leaderboard
 
 ---

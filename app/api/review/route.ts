@@ -1,7 +1,7 @@
-import { getServerSession } from "next-auth";
 import { NextResponse } from "next/server";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+
+export const dynamic = "force-dynamic";
 
 // SM-2 algorithm
 function sm2(
@@ -32,11 +32,6 @@ function sm2(
 }
 
 export async function POST(req: Request) {
-  const session = await getServerSession(authOptions);
-  if (!session)
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const userId = (session.user as any).id;
-
   const { topicId, quality } = await req.json(); // quality: 0-5
   if (quality === undefined || !topicId) {
     return NextResponse.json(
@@ -45,8 +40,8 @@ export async function POST(req: Request) {
     );
   }
 
-  const topic = await prisma.dsaTopic.findFirst({
-    where: { id: topicId, userId },
+  const topic = await prisma.dsaTopic.findUnique({
+    where: { id: topicId },
   });
   if (!topic) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
@@ -75,7 +70,6 @@ export async function POST(req: Request) {
     }),
     prisma.reviewSession.create({
       data: {
-        userId,
         topicId,
         rating: quality,
         interval: newInterval,
@@ -92,15 +86,9 @@ export async function POST(req: Request) {
 }
 
 export async function GET() {
-  const session = await getServerSession(authOptions);
-  if (!session)
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const userId = (session.user as any).id;
-
   const now = new Date();
   const dueTopics = await prisma.dsaTopic.findMany({
     where: {
-      userId,
       OR: [
         { sm2NextReview: { lte: now } },
         { sm2NextReview: null, sm2Repetition: 0 },

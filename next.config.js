@@ -1,10 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  images: {
-    remotePatterns: [
-      { protocol: "https", hostname: "avatars.githubusercontent.com" },
-      { protocol: "https", hostname: "lh3.googleusercontent.com" },
-    ],
+  async redirects() {
+    // An HTTP redirect preserves category fragments on existing library links.
+    return [{ source: "/library", destination: "/docs", permanent: false }]
   },
 }
 

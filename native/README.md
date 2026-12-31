@@ -1,0 +1,93 @@
+# DSA Learning OS for Linux
+
+![Practice queue with two example targets in the native Linux app](preview.png)
+
+`dsaos` is an early native desktop version for Omarchy. Open **Practice**, select a title to see the problem, then choose **LeetCode** to open it in your browser. **Log solve** records today's solve and schedules a review for tomorrow. Study notes save as you type.
+
+The executable uses Blood's `ui.app` and `sql.sqlite` packages. It runs locally with no account, web server, Node.js runtime or background sync.
+
+## Build on Omarchy
+
+Use [Blood v0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25), Clang 19+ with LLD, a working Vulkan driver, SQLite, and the Linux development headers for Wayland, XCB, xkbcommon, FreeType, HarfBuzz and Fontconfig. Install `xdg-utils` to open links. Use a matching Linux [wgpu-native v29](https://github.com/gfx-rs/wgpu-native/releases) SDK for your CPU with these files:
+
+```text
+~/.local/wgpu-native-29/include/webgpu/webgpu.h
+~/.local/wgpu-native-29/include/webgpu/wgpu.h
+~/.local/wgpu-native-29/lib/libwgpu_native.so
+```
+
+Set `WGPU_PREFIX` to a different absolute SDK path if needed. For a user-local SDK, `bin/b` uses `bubblewrap` (`bwrap`) and unprivileged user namespaces to mount just the SDK's include directory read-only at `/usr/local/include` inside the build process. Blood checks header paths for external packages. You can also use a system SDK in `/usr` with `WGPU_PREFIX=/usr`. Keep the SDK library at its build location; the executable uses that path at runtime.
+
+From the repository root:
+
+```sh
+native/bin/b pkg fetch
+make -C native check
+make -C native build
+native/dsaos
+```
+
+`bin/b` looks for Blood in `~/.blood/bin` and then `PATH`. The first build can take several minutes. `BLOOD_JOBS` defaults to 3. Run compiler commands sequentially because they share the project cache.
+
+To install the current build for your user:
+
+```sh
+make -C native install
+```
+
+With `~/.local/bin` on your desktop's `PATH`, search for **DSA Learning OS** in the Omarchy launcher (`Super+Space`). The icon is shared with the web app. The window reads Omarchy's `colors.toml` at startup and on `Ctrl+R`, with a dark fallback. The UI is currently in English.
+
+## Workspace
+
+SQLite data lives at `$XDG_DATA_HOME/dsaos/workspace.db` (default `~/.local/share/dsaos/workspace.db`). Close the app before copying or restoring the database. The desktop app does not read or migrate the web database. To try it with temporary data, run `XDG_DATA_HOME="$(mktemp -d)" native/dsaos`.
+
+The fresh workspace includes 16 general practice problems, related topics and resource links. No company dataset is bundled. Import a UTF-8 CSV you have permission to use from **Companies → Import CSV** by entering the company and the absolute path. See [the example CSV](../public/company-template.csv). Required headers: `Title`, `Difficulty`, `Link` or `URL`. Optional: `Topics`, `Frequency` or `Frequency %` (0–100). Limit: 750 KiB and 4,000 rows.
+
+Imports merge by LeetCode slug and keep the highest frequency for each company and problem. Use the same company spelling and capitalization when updating a list. Pause a company to exclude it from the ranking. **Up next** highlights the first unsolved result. Company problems rank by distinct active company count, highest frequency, and title. Click a company name to view just its list; click again to clear it.
+
+Headless commands (reload an already open window after importing):
+
+```sh
+native/dsaos status
+native/dsaos import "Example Company" /absolute/path/to/questions.csv
+```
+
+## Shortcuts
+
+| Keys | Action |
+| --- | --- |
+| `Ctrl+1` … `Ctrl+7` | Practice, Companies, Review, Topics, Tech stack, Library, Activity |
+| `Ctrl+F` | Focus list search |
+| `Ctrl+N` | Add an item or import a CSV |
+| `Ctrl+Enter` | Open first result, submit a form, or toggle solve in a problem |
+| `Ctrl+S` | Save the current note |
+| `Esc` | Return to the list |
+| `Ctrl+R` | Reload local data and colors |
+| `F1` | Show shortcuts and pages |
+| `Ctrl+Q`, `Ctrl+W` | Quit |
+
+## Feature parity
+
+| Area | Native now | Remaining web features |
+| --- | --- | --- |
+| Practice | Search, difficulty and status filters, stars, notes, solve and undo | LeetCode sync, detailed solve metadata, editing and deletion |
+| Companies | CSV merge, target selection, per-company progress, ranked practice | Time windows, snapshot dates, list replacement and removal |
+| Review | Due queue, four recall grades, spaced scheduling | Full rating controls and weekly history |
+| Topics and tech stack | Create, cycle stages, write notes | Drag-and-drop board, explicit problem links, projects and attachments |
+| Library | Starter links, add links, search and star | Full catalog, fuzzy search and view preferences |
+| Activity | Solve streak and 12-week solve/review heatmap | Year view and weekly breakdown |
+| Data | Dedicated local SQLite file | Safe migration of existing web data |
+
+Use the [web app](../README.md#getting-started-web) for features still in progress. Changes in one workspace do not appear in the other.
+
+## Tests
+
+```sh
+make -C native test
+make -C native build
+python3 native/tests/smoke.py
+```
+
+Blood tests use in-memory databases. The smoke test runs the built executable without a display, imports sample rows, checks persistence across invocations and rejects malformed data in a temporary directory.
+
+For a native window test, run `python3 native/tests/wayland.py` with Sway, `wtype`, and a Vulkan-capable render device (`WLR_RENDER_DRM_DEVICE` defaults to `/dev/dri/renderD128`). It starts a private headless compositor and checks the database after keyboard search, solve logging and technology creation.

@@ -1,25 +1,22 @@
-import { getServerSession } from "next-auth"
-import { redirect } from "next/navigation"
-import { authOptions } from "@/lib/auth"
 import { Sidebar } from "@/components/layout/Sidebar"
 import { Topbar } from "@/components/layout/Topbar"
 import { AppKeybindings } from "@/components/layout/AppKeybindings"
 
-export default async function AppLayout({
+// The workspace changes between requests, including when no cookies are set.
+export const dynamic = "force-dynamic"
+
+export default function AppLayout({
   children,
 }: {
   children: React.ReactNode
 }) {
-  const session = await getServerSession(authOptions)
-  if (!session) redirect("/auth/signin")
-
   return (
     <div className="flex h-screen overflow-hidden">
       <AppKeybindings />
-      <Sidebar user={session.user} />
+      <Sidebar />
       <div className="flex flex-col flex-1 overflow-hidden">
         <Topbar />
-        <main className="flex-1 overflow-y-auto p-6">{children}</main>
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6">{children}</main>
       </div>
     </div>
   )

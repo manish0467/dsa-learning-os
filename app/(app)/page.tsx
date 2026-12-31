@@ -1,6 +1,4 @@
 import Link from "next/link"
-import { getServerSession } from "next-auth"
-import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { StatsCard } from "@/components/shared/StatsCard"
 import { SolveHeatmap } from "@/components/leetcode/SolveHeatmap"
@@ -10,33 +8,28 @@ import { HomeSearch } from "@/components/home/HomeSearch"
 import { calculateStreak } from "@/lib/utils"
 import {
     Code2, Brain, Layers, Flame,
-    TrendingUp, BookOpen, Zap, CalendarDays
+    TrendingUp, BookOpen, Zap, CalendarDays, Building2
 } from "lucide-react"
 
 export default async function DashboardPage() {
-    const session = await getServerSession(authOptions)
-    const userId = (session!.user as any).id
-
     const now = new Date()
 
     const [problemStatsRows, revisionProblems, topics, techLearningCount] = await Promise.all([
         prisma.problem.findMany({
-            where: { userId },
             select: { difficulty: true, revisit: true, date: true },
             orderBy: { createdAt: "desc" },
         }),
         prisma.problem.findMany({
-            where: { userId, revisit: true },
+            where: { revisit: true },
             select: { id: true, name: true, difficulty: true, url: true },
             orderBy: { createdAt: "desc" },
             take: 5,
         }),
         prisma.dsaTopic.findMany({
-            where: { userId },
             select: { status: true, sm2NextReview: true },
         }),
         prisma.techStack.count({
-            where: { userId, stage: "CurrentlyLearning" },
+            where: { stage: "CurrentlyLearning" },
         }),
     ])
 
@@ -61,7 +54,7 @@ export default async function DashboardPage() {
             {/* Greeting */}
             <div>
                 <h1 className="text-2xl font-bold tracking-tight">
-                    Good {getGreeting()}, {session!.user?.name?.split(" ")[0]} 👋
+                    Good {getGreeting()} 👋
                 </h1>
                 <p className="text-zinc-600 dark:text-zinc-500 text-sm mt-1">Here&apos;s your learning progress</p>
             </div>
@@ -144,6 +137,7 @@ export default async function DashboardPage() {
                 {/* Quick Links */}
                 <div className="space-y-3">
                     <QuickLink href="/leetcode" icon={<Code2 size={18} className="text-orange-400" />} title="LeetCode Tracker" desc={`${stats.total} problems logged`} />
+                    <QuickLink href="/companies" icon={<Building2 size={18} className="text-cyan-500" />} title="Company Prep" desc="Practice problems shared by your target companies" />
                     <QuickLink href="/dsa" icon={<Brain size={18} className="text-blue-400" />} title="DSA Study Board" desc={`${stats.topicsInProgress} topics in progress`} />
                     <QuickLink href="/review" icon={<CalendarDays size={18} className="text-emerald-400" />} title="Weekly Review" desc="See your progress by week" />
                     <QuickLink href="/techstack" icon={<Layers size={18} className="text-purple-400" />} title="Tech Stack" desc={`${stats.techLearning} currently learning`} />

@@ -1,0 +1,887 @@
+namespace dsaos
+
+// ─── Typography & Primitive Controls ────────────────────────────────────────
+
+fn text(mut v: ui.View<Msg>, label: str, ink: ui.Color, size: f32) {
+    let face = if size >= 18.0 { ui.FACE_SEMIBOLD } else if size >= 14.5 { ui.FACE_MEDIUM } else { 0u8 }
+    let style = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(size, face) })
+    v.label_styled(label, style)
+}
+
+fn bold_text(mut v: ui.View<Msg>, label: str, ink: ui.Color, size: f32) {
+    let style = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(size, ui.FACE_SEMIBOLD) })
+    v.label_styled(label, style)
+}
+
+fn mono(mut v: ui.View<Msg>, label: str, ink: ui.Color, size: f32) {
+    let style = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(size, ui.FACE_TABULAR_MONO) })
+    v.label_styled(label, style)
+}
+
+fn surface(mut v: ui.View<Msg>, color: ui.Color) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(color) })
+}
+
+fn level_color(level: str, t: Palette) -> ui.Color {
+    if level == "Hard" { t.red } else if level == "Easy" { t.green } else { t.amber }
+}
+
+fn pill(mut v: ui.View<Msg>, key: str, label: str, fg: ui.Color, bg: ui.Color, border: ui.Color, size: f32, is_mono: bool) {
+    let st = v.style(ui.Style {
+        bg: .Some(bg), border_w: 1.0, border: .Some(border), radius: 5.0,
+        pad: ui.Insets.xy(7.0, 2.5)
+    })
+    v.row(key, ui.Box { w: .Hug, align: .Center, style: st }) { mut v =>
+        if is_mono { mono(mut v, label, fg, size) } else { text(mut v, label, fg, size) }
+    }
+}
+
+fn keycap(mut v: ui.View<Msg>, t: Palette, key: str, label: str, active: bool) {
+    let bg = if active { ui.Color.mix_srgb(t.bg, t.accent, 0.22) } else { t.bg }
+    let fg = if active { t.accent } else { t.dim }
+    let bd = if active { ui.Color.mix_srgb(t.bg, t.accent, 0.45) } else { t.border }
+    let st = v.style(ui.Style {
+        bg: .Some(bg), border_w: 1.0, border: .Some(bd), radius: 4.0,
+        pad: ui.Insets.xy(5.0, 1.5)
+    })
+    v.row(key, ui.Box { w: .Hug, align: .Center, style: st }) { mut v =>
+        mono(mut v, label, fg, 11.0)
+    }
+}
+
+fn button(mut v: ui.View<Msg>, t: Palette, key: str, label: str, primary: bool, move msg: Msg) {
+    let bg = if primary { t.accent } else { t.surface_high }
+    let ink = if primary { t.contrast } else { t.ink }
+    let bd = if primary { t.accent } else { t.border }
+    let hover = if primary { ui.Color.mix_srgb(bg, ink, 0.12) } else { ui.Color.mix_srgb(bg, t.ink, 0.09) }
+    let hbd = if primary { t.accent } else { t.border_strong }
+    let face = if primary { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }
+    let style = v.style(ui.Style {
+        bg: .Some(bg), color: .Some(ink), border_w: 1.0, border: .Some(bd),
+        hover_bg: .Some(hover), hover_border: .Some(hbd), radius: 6.0,
+        pad: ui.Insets.xy(11.0, 6.5), font: ui.Font.sized(12.5, face)
+    })
+    v.button_styled(key, label, style, move msg)
+}
+
+fn seg_btn(mut v: ui.View<Msg>, t: Palette, key: str, label: str, active: bool, tint: ui.Color, move msg: Msg) {
+    let bg = if active { t.surface_high } else { t.panel }
+    let bd = if active { t.border_strong } else { t.panel }
+    let hover = ui.Color.mix_srgb(bg, t.ink, 0.08)
+    let face = if active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }
+    let style = v.style(ui.Style {
+        bg: .Some(bg), color: .Some(tint), border_w: 1.0, border: .Some(bd),
+        hover_bg: .Some(hover), radius: 5.0,
+        pad: ui.Insets.xy(8.5, 4.5), font: ui.Font.sized(12.0, face)
+    })
+    v.button_styled(key, label, style, move msg)
+}
+
+fn field(mut v: ui.View<Msg>, t: Palette) -> ui.FieldSpec {
+    ui.FieldSpec {
+        style: v.style(ui.Style {
+            bg: .Some(t.panel), color: .Some(t.ink),
+            border_w: 1.0, border: .Some(t.border), pressed_border: .Some(t.accent),
+            radius: 6.0, pad: ui.Insets.xy(10.0, 6.0), font: ui.Font { size_pt: 13.0 }
+        })
+    }
+}
+
+fn layout_switcher(s: State, mut v: ui.View<Msg>) {
+    let t = s.t
+    let shell = v.style(ui.Style {
+        bg: .Some(t.panel), border_w: 1.0, border: .Some(t.border), radius: 7.0,
+        pad: ui.Insets.all(2.5)
+    })
+    v.row("layout-switch", ui.Box { w: .Hug, gap: 2.0, align: .Center, style: shell }) { mut v =>
+        for i in 0..3u64 {
+            let active = s.layout == i
+            seg_btn(mut v, t, "ly$i", LAYOUTS[i], active, if active { t.accent } else { t.dim }, .Layout(i))
+        }
+    }
+}
+
+// ─── Shared Stats Helpers ───────────────────────────────────────────────────
+
+struct Stats {
+    solved: i64 = 0
+    total: i64 = 0
+    pending: i64 = 0
+    day_streak: i64 = 0
+}
+
+fn compute_stats(s: State) -> Stats {
+    let st = Stats { day_streak: streak(s.lib, s.day) }
+    for c in s.lib.cards {
+        if c.kind == "Problem" { st.total += 1 }
+        if c.solved > 0 { st.solved += 1 }
+        if due(c, s.day) { st.pending += 1 }
+    }
+    st
+}
+
+fn progress_bar(mut v: ui.View<Msg>, t: Palette, key: str, solved: i64, total: i64, width: f32) {
+    let track = v.style(ui.Style { bg: .Some(t.surface_high), radius: 3.0 })
+    let fill = v.style(ui.Style { bg: .Some(t.green), radius: 3.0 })
+    v.row(key, ui.Box { w: ui.Sizing.fixed(width), h: ui.Sizing.fixed(5.0), style: track }) { mut v =>
+        if solved > 0 && total > 0 {
+            let frac = std.num.min<f32>(1.0, solved.to_f32() / total.to_f32())
+            v.rect("fill", ui.Box { w: ui.Sizing.fixed(width * frac), h: .Fill, style: fill })
+        }
+    }
+}
+
+// ─── Navigation: Left Command Rail (Option A & Option B) ────────────────────
+
+fn sidebar(s: State, mut v: ui.View<Msg>, compact: bool) {
+    let t = s.t
+    let st = compute_stats(s)
+    let rail_w: f32 = if compact { 172.0 } else { 206.0 }
+    let rail_st = v.style(ui.Style { bg: .Some(t.panel), border_w: 1.0, border: .Some(t.border) })
+    let brand_st = v.style(ui.Style {
+        bg: .Some(t.accent), radius: 6.0, pad: ui.Insets.xy(7.0, 4.0)
+    })
+    v.col("rail", ui.Box { w: ui.Sizing.fixed(rail_w), h: .Fill, gap: 4.0, pad: ui.Insets.xy(12.0, 16.0), style: rail_st }) { mut v =>
+        v.row("brand", ui.Box { gap: 9.0, align: .Center }) { mut v =>
+            v.row("mark", ui.Box { w: .Hug, style: brand_st }) { mut v =>
+                bold_text(mut v, "•", t.contrast, 14.0)
+            }
+            bold_text(mut v, "DSA OS", t.ink, 17.0)
+            v.spacer("b-sp", .Fill, .Hug)
+            if !compact {
+                pill(mut v, "ver", "native", t.dim, t.bg, t.border, 10.5, true)
+            }
+        }
+        v.spacer("top-gap", .Fill, ui.Sizing.fixed(10.0))
+        for i in 0..7u64 {
+            let active = s.page == i && s.screen != "help"
+            let bg = if active { ui.Color.mix_srgb(t.panel, t.accent, 0.14) } else { t.panel }
+            let bd = if active { ui.Color.mix_srgb(t.panel, t.accent, 0.42) } else { t.panel }
+            let item_st = v.style(ui.Style {
+                bg: .Some(bg), border_w: 1.0, border: .Some(bd), radius: 8.0,
+                hover_bg: .Some(ui.Color.mix_srgb(bg, t.ink, 0.08))
+            })
+            v.row_ix(i, ui.Box { gap: 8.0, align: .Center, pad: ui.Insets.xy(9.0, 7.5), style: item_st }) { mut v =>
+                text(mut v, PAGES[i], if active { t.ink } else { t.dim }, 13.5)
+                v.spacer("n-sp", .Fill, .Hug)
+                if i == 2 && st.pending > 0 {
+                    pill(mut v, "due", "${st.pending}", t.contrast, t.amber, t.amber, 10.5, true)
+                }
+                keycap(mut v, t, "k", "${i+1}", active)
+            }
+            v.on_click(.Page(i))
+        }
+        v.spacer("mid-sp", .Fill, .Fill)
+        if v.height() > 470.0 {
+            let prog_st = v.style(ui.Style {
+                bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 8.0,
+                pad: ui.Insets.all(10.0)
+            })
+            v.col("progress-card", ui.Box { gap: 6.0, style: prog_st }) { mut v =>
+                v.row("p-top", ui.Box { align: .Center }) { mut v =>
+                    mono(mut v, "${st.solved} / ${st.total} solved", t.ink, 12.0)
+                    v.spacer("p-sp", .Fill, .Hug)
+                    let pct = if st.total > 0 { (st.solved * 100) / st.total } else { 0 }
+                    mono(mut v, "$pct%", t.green, 11.5)
+                }
+                progress_bar(mut v, t, "bar", st.solved, st.total, rail_w - 46.0)
+                mono(mut v, "${st.day_streak} day streak", t.dim, 11.5)
+            }
+            v.spacer("foot-gap", .Fill, ui.Sizing.fixed(4.0))
+        }
+        button(mut v, t, "help", "F1  Shortcuts", false, .Help)
+    }
+}
+
+// ─── Navigation: Top Command Bar (Option C — Cockpit) ───────────────────────
+
+fn topbar(s: State, mut v: ui.View<Msg>) {
+    let t = s.t
+    let st = compute_stats(s)
+    let bar_st = v.style(ui.Style {
+        bg: .Some(t.panel), border_w: 1.0, border: .Some(t.border),
+        pad: ui.Insets.xy(14.0, 9.0)
+    })
+    let brand_st = v.style(ui.Style {
+        bg: .Some(t.accent), radius: 6.0, pad: ui.Insets.xy(6.0, 3.5)
+    })
+    v.row("topbar", ui.Box { gap: 8.0, align: .Center, style: bar_st }) { mut v =>
+        v.row("brand", ui.Box { w: .Hug, gap: 7.0, align: .Center }) { mut v =>
+            v.row("mark", ui.Box { w: .Hug, style: brand_st }) { mut v =>
+                bold_text(mut v, "•", t.contrast, 13.0)
+            }
+            bold_text(mut v, "DSA OS", t.ink, 15.0)
+        }
+        v.row("nav", ui.Box { w: .Hug, gap: 3.0, align: .Center }) { mut v =>
+            for i in 0..7u64 {
+                let active = s.page == i && s.screen != "help"
+                let bg = if active { t.surface_high } else { t.panel }
+                let bd = if active { t.border_strong } else { t.panel }
+                let nav_st = v.style(ui.Style {
+                    bg: .Some(bg), border_w: 1.0, border: .Some(bd), radius: 6.0,
+                    hover_bg: .Some(ui.Color.mix_srgb(bg, t.ink, 0.08)),
+                    pad: ui.Insets.xy(7.5, 4.5)
+                })
+                v.row_ix(i, ui.Box { w: .Hug, gap: 5.0, align: .Center, style: nav_st }) { mut v =>
+                    text(mut v, PAGES[i], if active { t.ink } else { t.dim }, 12.5)
+                    if i == 2 && st.pending > 0 {
+                        pill(mut v, "due", "${st.pending}", t.contrast, t.amber, t.amber, 10.0, true)
+                    }
+                    mono(mut v, "${i+1}", if active { t.accent } else { t.dim }, 10.5)
+                }
+                v.on_click(.Page(i))
+            }
+        }
+        v.spacer("tb-sp", .Fill, .Hug)
+        if s.screen == "list" && s.page != 6 && v.width() >= 960.0 {
+            let spec = field(mut v, t)
+            v.row("search-wrap", ui.Box { w: ui.Sizing.fixed(160.0) }) { mut v =>
+                v.field("search", "Search Ctrl+F", s.query, spec, { move value => .Search(move value) })
+            }
+        }
+        layout_switcher(s, mut v)
+        button(mut v, t, "help", "F1", false, .Help)
+    }
+}
+
+// ─── Filter Bar (Segmented Controls) ────────────────────────────────────────
+
+fn filter_bar(s: State, mut v: ui.View<Msg>, compact: bool) {
+    let t = s.t
+    let shell = v.style(ui.Style {
+        bg: .Some(t.panel), border_w: 1.0, border: .Some(t.border), radius: 7.0,
+        pad: ui.Insets.all(3.0)
+    })
+    v.row("filters", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+        v.row("status-seg", ui.Box { w: .Hug, gap: 2.0, align: .Center, style: shell }) { mut v =>
+            let limit: u64 = if s.page <= 1 { 5 } else { 2 }
+            for i in 0..limit {
+                let active = s.filter == i
+                seg_btn(mut v, t, "f$i", FILTERS[i], active, if active { t.ink } else { t.dim }, .SetFilter(i))
+            }
+        }
+        v.spacer("flt-sp", .Fill, .Hug)
+        if s.page <= 1 {
+            if compact {
+                button(mut v, t, "difficulty", LEVELS[s.difficulty], false, .Difficulty)
+            } else {
+                v.row("diff-seg", ui.Box { w: .Hug, gap: 2.0, align: .Center, style: shell }) { mut v =>
+                    for i in 0..4u64 {
+                        let active = s.difficulty == i
+                        let tint = if i == 0 { if active { t.ink } else { t.dim } }
+                            else { level_color(LEVELS[i], t) }
+                        seg_btn(mut v, t, "d$i", LEVELS[i], active, tint, .SetDifficulty(i))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ─── Card Action Button ─────────────────────────────────────────────────────
+
+fn action(c: Card, i: u64, t: Palette, primary: bool, mut v: ui.View<Msg>) {
+    if c.kind == "Problem" {
+        button(mut v, t, "solve", if c.solved > 0 { "Undo solve" } else { "Log solve" }, primary, .Solve(i))
+    } else if c.kind == "Resource" {
+        button(mut v, t, "open", "Open", primary, .Visit(i))
+    } else {
+        button(mut v, t, "advance", "${stage(c)} ›", primary, .Advance(i))
+    }
+}
+
+// ─── Problem Detail / Live Inspector (Full & Split Pane) ────────────────────
+
+fn detail_body(s: State, i: u64, mut v: ui.View<Msg>, inspector: bool) {
+    let t = s.t
+    let c = s.lib.cards[i]
+    let card_st = v.style(ui.Style {
+        bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 8.0,
+        pad: ui.Insets.all(12.0)
+    })
+    let stat_st = v.style(ui.Style {
+        bg: .Some(t.bg), border_w: 1.0, border: .Some(t.border), radius: 6.0,
+        pad: ui.Insets.xy(9.0, 7.0)
+    })
+
+    // Header row: difficulty badge + star button
+    v.row("d-top", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        mono(mut v, "#${c.id}", t.dim, 12.0)
+        if c.level != "" {
+            let lc = level_color(c.level, t)
+            pill(mut v, "lvl", c.level, lc, ui.Color.mix_srgb(t.bg, lc, 0.16), ui.Color.mix_srgb(t.bg, lc, 0.38), 11.5, false)
+        }
+        if c.solved > 0 {
+            pill(mut v, "slv", "Solved", t.green, ui.Color.mix_srgb(t.bg, t.green, 0.15), ui.Color.mix_srgb(t.bg, t.green, 0.35), 11.5, false)
+        }
+        v.spacer("dt-sp", .Fill, .Hug)
+        button(mut v, t, "star", if c.starred > 0 { "Starred" } else { "Star" }, false, .Star(i))
+    }
+
+    bold_text(mut v, c.title, t.ink, if inspector { 19.0 } else { 23.0 })
+    if c.topic != "" { text(mut v, c.topic, t.dim, 13.0) }
+    if c.kind == "Resource" { mono(mut v, c.link, t.blue, 12.0) }
+
+    // Primary actions
+    v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
+        action(c, i, t, true, mut v)
+        if c.kind == "Problem" { button(mut v, t, "visit", "LeetCode", false, .Visit(i)) }
+    }
+
+    // SM-2 Review Status Card (for Problems & Topics)
+    if c.kind == "Problem" || c.kind == "Topic" {
+        v.col("sm2", ui.Box { gap: 9.0, style: card_st }) { mut v =>
+            v.row("sm2-head", ui.Box { align: .Center }) { mut v =>
+                mono(mut v, "SM-2 REVIEW STATUS", t.dim, 11.0)
+                v.spacer("sm2-sp", .Fill, .Hug)
+                if due(c, s.day) {
+                    mono(mut v, "Due now", t.amber, 11.5)
+                } else if c.due > s.day {
+                    let msg = if c.due == s.day + 1 { "Tomorrow" } else { "In ${c.due - s.day}d" }
+                    mono(mut v, msg, t.green, 11.5)
+                } else {
+                    mono(mut v, "Not scheduled", t.dim, 11.5)
+                }
+            }
+            v.row("sm2-grid", ui.Box { gap: 7.0 }) { mut v =>
+                v.col("m-int", ui.Box { gap: 3.0, style: stat_st }) { mut v =>
+                    text(mut v, "Interval", t.dim, 11.0)
+                    mono(mut v, "${c.interval}d", t.ink, 13.5)
+                }
+                v.col("m-ease", ui.Box { gap: 3.0, style: stat_st }) { mut v =>
+                    text(mut v, "Ease", t.dim, 11.0)
+                    let whole = c.ease / 100
+                    let frac = c.ease % 100
+                    let pad0 = if frac < 10 { "0" } else { "" }
+                    mono(mut v, "$whole.$pad0$frac", t.ink, 13.5)
+                }
+                v.col("m-reps", ui.Box { gap: 3.0, style: stat_st }) { mut v =>
+                    text(mut v, "Reps", t.dim, 11.0)
+                    mono(mut v, "${c.reps}", t.ink, 13.5)
+                }
+            }
+            if due(c, s.day) {
+                v.row("grade", ui.Box { gap: 6.0 }) { mut v =>
+                    button(mut v, t, "again", "Again", false, .Grade(i, 1))
+                    button(mut v, t, "hard", "Hard", false, .Grade(i, 3))
+                    button(mut v, t, "good", "Good", true, .Grade(i, 4))
+                    button(mut v, t, "easy", "Easy", false, .Grade(i, 5))
+                }
+            }
+        }
+    }
+
+    // Company Frequency Chips
+    let has_companies = false
+    for e in s.lib.entries { if e.card == c.id { has_companies = true; break } }
+    if has_companies {
+        v.col("co-box", ui.Box { gap: 6.0 }) { mut v =>
+            mono(mut v, "COMPANY FREQUENCY", t.dim, 11.0)
+            v.row("co-list", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                let shown: u64 = 0
+                for e in s.lib.entries {
+                    if e.card != c.id { continue }
+                    let freq = if e.frequency >= 0.0 { " ${e.frequency}%" } else { "" }
+                    pill(mut v, "co$shown", "${e.company}$freq", t.blue,
+                        ui.Color.mix_srgb(t.bg, t.blue, 0.14), ui.Color.mix_srgb(t.bg, t.blue, 0.36), 11.5, true)
+                    shown += 1
+                    if inspector && shown >= 3 { break }
+                }
+            }
+        }
+    }
+
+    // Study Note
+    v.col("note-box", ui.Box { gap: 6.0 }) { mut v =>
+        v.row("note-head", ui.Box { align: .Center }) { mut v =>
+            mono(mut v, "STUDY NOTE", t.dim, 11.0)
+            v.spacer("nh-sp", .Fill, .Hug)
+            text(mut v, "Saves as you type", t.dim, 11.5)
+        }
+        let spec = field(mut v, t)
+        v.field("note", "Approach, complexity, edge cases...", s.note, spec, { move value => .Note(move value) })
+        v.row("note-act", ui.Box { gap: 8.0 }) { mut v =>
+            button(mut v, t, "save", "Save note", false, .Save)
+            if inspector {
+                button(mut v, t, "expand", "Full view", false, .Select(i))
+            }
+        }
+    }
+}
+
+fn detail(s: State, mut v: ui.View<Msg>) {
+    if s.selected >= s.lib.cards.len() { return }
+    detail_body(s, s.selected, mut v, false)
+}
+
+// ─── Option B: Persistent Right-Hand Inspector Pane ─────────────────────────
+
+fn inspector_pane(s: State, mut v: ui.View<Msg>) {
+    let t = s.t
+    let pane_st = v.style(ui.Style {
+        bg: .Some(t.panel), border_w: 1.0, border: .Some(t.border)
+    })
+    v.col("inspector", ui.Box { w: ui.Sizing.fixed(312.0), h: .Fill, style: pane_st }) { mut v =>
+        v.scroll("insp-scroll-${s.selected}", ui.Box { h: .Fill }) { mut v =>
+            v.col("insp-inner", ui.Box { gap: 11.0, pad: ui.Insets.all(14.0) }) { mut v =>
+                if s.rows.is_empty() || s.selected >= s.lib.cards.len() {
+                    mono(mut v, "INSPECTOR", t.dim, 11.0)
+                    text(mut v, "Select a card from the list to inspect SM-2 stats, company frequency, and study notes.", t.dim, 13.0)
+                } else {
+                    detail_body(s, s.selected, mut v, true)
+                }
+            }
+        }
+    }
+}
+
+// ─── Option C: Right-Hand Study Cockpit Sidebar ─────────────────────────────
+
+fn cockpit_sidebar(s: State, mut v: ui.View<Msg>) {
+    let t = s.t
+    let st = compute_stats(s)
+    let card_st = v.style(ui.Style {
+        bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 10.0,
+        pad: ui.Insets.all(13.0)
+    })
+    let due_row_st = v.style(ui.Style {
+        bg: .Some(t.bg), border_w: 1.0, border: .Some(t.border), radius: 6.0,
+        hover_bg: .Some(t.surface_high), pad: ui.Insets.xy(9.0, 6.5)
+    })
+
+    v.col("cockpit", ui.Box { w: ui.Sizing.fixed(286.0), h: .Fill, gap: 12.0, pad: ui.Insets.xy(14.0, 16.0) }) { mut v =>
+        // 1. Daily Focus Card
+        v.col("daily-focus", ui.Box { gap: 8.0, style: card_st }) { mut v =>
+            v.row("df-head", ui.Box { align: .Center }) { mut v =>
+                bold_text(mut v, "Daily Focus", t.ink, 14.0)
+                v.spacer("df-sp", .Fill, .Hug)
+                pill(mut v, "stk", "${st.day_streak} day streak", t.amber,
+                    ui.Color.mix_srgb(t.bg, t.amber, 0.16), ui.Color.mix_srgb(t.bg, t.amber, 0.40), 11.0, true)
+            }
+            v.row("df-nums", ui.Box { align: .Center }) { mut v =>
+                mono(mut v, "${st.solved} / ${st.total} solved", t.ink, 12.5)
+                v.spacer("dfn-sp", .Fill, .Hug)
+                let pct = if st.total > 0 { (st.solved * 100) / st.total } else { 0 }
+                mono(mut v, "$pct%", t.accent, 12.0)
+            }
+            progress_bar(mut v, t, "df-bar", st.solved, st.total, 232.0)
+        }
+
+        // 2. SM-2 Due Reviews Card
+        v.col("due-card", ui.Box { gap: 7.0, style: card_st }) { mut v =>
+            v.row("du-head", ui.Box { align: .Center }) { mut v =>
+                bold_text(mut v, "SM-2 Due Reviews", t.ink, 14.0)
+                v.spacer("du-sp", .Fill, .Hug)
+                let badge_c = if st.pending > 0 { t.amber } else { t.green }
+                pill(mut v, "du-cnt", "${st.pending} due", badge_c,
+                    ui.Color.mix_srgb(t.bg, badge_c, 0.16), ui.Color.mix_srgb(t.bg, badge_c, 0.40), 11.0, true)
+            }
+            let shown: u64 = 0
+            for idx in 0..s.lib.cards.len() {
+                let c = s.lib.cards[idx]
+                if !due(c, s.day) { continue }
+                let overdue = s.day - c.due
+                let tag = if overdue > 0 { "Overdue ${overdue}d" } else { "Today" }
+                let tag_c = if overdue > 0 { t.red } else { t.amber }
+                v.row_ix(idx, ui.Box { gap: 6.0, align: .Center, style: due_row_st }) { mut v =>
+                    text(mut v, c.title, t.ink, 12.5)
+                    v.spacer("dr-sp", .Fill, .Hug)
+                    mono(mut v, tag, tag_c, 11.0)
+                }
+                v.on_click(.Select(idx))
+                shown += 1
+                if shown >= 4 { break }
+            }
+            if shown == 0 {
+                text(mut v, "All caught up. Solves return tomorrow.", t.dim, 12.0)
+            }
+        }
+
+        // 3. 12-Week Activity Strip Card
+        v.col("act-mini", ui.Box { gap: 8.0, style: card_st }) { mut v =>
+            v.row("am-head", ui.Box { align: .Center }) { mut v =>
+                bold_text(mut v, "12-Week Activity", t.ink, 14.0)
+                v.spacer("am-sp", .Fill, .Hug)
+                mono(mut v, "Local-first", t.dim, 11.0)
+            }
+            let week_counts: Map<u64, i64> = Map.new()
+            let today_count: i64 = 0
+            for e in s.lib.events {
+                if e.day <= s.day - 84 || e.day > s.day { continue }
+                if e.day == s.day { today_count += 1 }
+                let w = ((e.day - (s.day - 83)) / 7).to_u64()
+                week_counts.insert(w, (week_counts.get(w) ?? 0) + 1)
+            }
+            v.row("mini-strip", ui.Box { gap: 4.0 }) { mut v =>
+                for w in 0..12u64 {
+                    let n = week_counts.get(w) ?? 0
+                    let col = if n == 0 { t.bg } else { ui.Color.mix_srgb(t.bg, t.green, std.num.min<f32>(1.0, 0.30 + n.to_f32() * 0.18)) }
+                    let cell_st = v.style(ui.Style { bg: .Some(col), border_w: 1.0, border: .Some(t.border), radius: 3.0 })
+                    v.rect("w$w", ui.Box { w: ui.Sizing.fixed(15.5), h: ui.Sizing.fixed(12.0), style: cell_st })
+                }
+            }
+            mono(mut v, "$today_count today · Open heatmap", t.dim, 11.0)
+        }
+        v.on_click(.Page(6))
+    }
+}
+
+// ─── New / Import Form ──────────────────────────────────────────────────────
+
+fn form(s: State, mut v: ui.View<Msg>) {
+    let t = s.t
+    let spec = field(mut v, t)
+    let importing = s.page == 1
+    let card_st = v.style(ui.Style {
+        bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 10.0,
+        pad: ui.Insets.all(16.0)
+    })
+    v.col("form-card", ui.Box { gap: 11.0, style: card_st }) { mut v =>
+        text(mut v, if importing { "Company name" } else { "${KINDS[s.page]} name" }, t.dim, 13.0)
+        v.field("title", "Name", s.title, spec, { move value => .Title(move value) })
+        if importing {
+            text(mut v, "Local CSV path  ·  Title, Difficulty, Link or URL, optional Frequency and Topics", t.dim, 13.0)
+            v.field("path", "/home/…/questions.csv", s.link, spec, { move value => .Link(move value) })
+            text(mut v, "Imports merge by LeetCode slug. Your solves and notes are kept.", t.dim, 12.5)
+        } else {
+            if s.page == 0 || s.page == 5 {
+                let label = if s.page == 0 { "LeetCode URL or slug (optional)" } else { "Resource URL (https://)" }
+                v.field("link", label, s.link, spec, { move value => .Link(move value) })
+            }
+            v.field("topic", "Topic or category", s.topic, spec, { move value => .Topic(move value) })
+            if s.page == 0 {
+                v.row("levels", ui.Box { gap: 7.0 }) { mut v =>
+                    for i in 1..4u64 { button(mut v, t, LEVELS[i], LEVELS[i], s.level == i, .Level(i)) }
+                }
+            }
+        }
+        v.row("submit-row", ui.Box { gap: 8.0 }) { mut v =>
+            button(mut v, t, "create", if importing { "Import CSV" } else { "Add to workspace" }, true, .Create)
+            button(mut v, t, "cancel", "Cancel", false, .Back)
+        }
+    }
+}
+
+// ─── Companies Section ──────────────────────────────────────────────────────
+
+fn companies(s: State, mut v: ui.View<Msg>) {
+    let t = s.t
+    let card_st = v.style(ui.Style {
+        bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 10.0,
+        pad: ui.Insets.all(14.0)
+    })
+    v.col("co-panel", ui.Box { gap: 8.0, style: card_st }) { mut v =>
+        v.row("co-hdr", ui.Box { align: .Center }) { mut v =>
+            bold_text(mut v, "Target companies", t.ink, 15.0)
+            v.spacer("coh-sp", .Fill, .Hug)
+            mono(mut v, "Active targets rank your queue", t.dim, 11.5)
+        }
+        if s.lib.entries.is_empty() {
+            text(mut v, "Import a company CSV to rank unsolved problems by company overlap and frequency.", t.dim, 13.5)
+            return
+        }
+        let done: Map<i64, bool> = Map.new()
+        let solved: Map<str, i64> = Map.new()
+        let totals: Map<str, i64> = Map.new()
+        for c in s.lib.cards { if c.solved > 0 { done.insert(c.id, true) } }
+        for e in s.lib.entries {
+            totals.insert(e.company.clone(), (totals.get(e.company) ?? 0) + 1)
+            if done.get(e.card) ?? false { solved.insert(e.company.clone(), (solved.get(e.company) ?? 0) + 1) }
+        }
+        let previous = ""
+        for e in s.lib.entries {
+            if previous == e.company { continue }
+            previous = e.company.clone()
+            let sv = solved.get(e.company) ?? 0
+            let tt = totals.get(e.company) ?? 0
+            v.row("target-${e.company}", ui.Box { gap: 9.0, align: .Center }) { mut v =>
+                button(mut v, t, "show", e.company, s.company == e.company, .Company(e.company.clone()))
+                button(mut v, t, "active", if e.active == 1 { "Active" } else { "Paused" }, false, .Target(e.company.clone()))
+                progress_bar(mut v, t, "pbar", sv, tt, 90.0)
+                mono(mut v, "$sv / $tt solved", t.dim, 12.0)
+            }
+        }
+    }
+}
+
+// ─── Activity Heatmap View ──────────────────────────────────────────────────
+
+fn activity(s: State, mut v: ui.View<Msg>) {
+    let t = s.t
+    let days: Map<i64, i64> = Map.new()
+    let solves: i64 = 0
+    let reviews: i64 = 0
+    for e in s.lib.events {
+        if e.day <= s.day - 84 || e.day > s.day { continue }
+        days.insert(e.day, (days.get(e.day) ?? 0) + 1)
+        if e.grade == -1 { solves += 1 } else { reviews += 1 }
+    }
+    let card_st = v.style(ui.Style {
+        bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 10.0,
+        pad: ui.Insets.all(14.0)
+    })
+    v.row("act-stats", ui.Box { gap: 10.0 }) { mut v =>
+        v.col("s-solves", ui.Box { gap: 4.0, style: card_st }) { mut v =>
+            mono(mut v, "SOLVES (12W)", t.dim, 11.0)
+            mono(mut v, "$solves", t.green, 22.0)
+        }
+        v.col("s-reviews", ui.Box { gap: 4.0, style: card_st }) { mut v =>
+            mono(mut v, "REVIEWS (12W)", t.dim, 11.0)
+            mono(mut v, "$reviews", t.blue, 22.0)
+        }
+        v.col("s-streak", ui.Box { gap: 4.0, style: card_st }) { mut v =>
+            mono(mut v, "CURRENT STREAK", t.dim, 11.0)
+            mono(mut v, "${streak(s.lib, s.day)} days", t.amber, 22.0)
+        }
+    }
+    v.col("heatmap-card", ui.Box { gap: 10.0, style: card_st }) { mut v =>
+        bold_text(mut v, "Last 12 weeks", t.ink, 15.0)
+        v.row("heatmap", ui.Box { gap: 5.0 }) { mut v =>
+            for week in 0..12u64 {
+                v.col_ix(week, ui.Box { gap: 5.0, w: .Hug }) { mut v =>
+                    for d in 0..7u64 {
+                        let day = s.day - 83 + (week * 7 + d).to_i64()
+                        let n = days.get(day) ?? 0
+                        let color = if n == 0 { t.bg } else { ui.Color.mix_srgb(t.bg, t.green, std.num.min<f32>(1.0, 0.35 + n.to_f32() * 0.2)) }
+                        let st = v.style(ui.Style { bg: .Some(color), border_w: 1.0, border: .Some(t.border), radius: 4.0 })
+                        v.rect("d$d", ui.Box { w: ui.Sizing.fixed(20.0), h: ui.Sizing.fixed(20.0), style: st })
+                    }
+                }
+            }
+        }
+        text(mut v, "Each column is one week. Today is at the bottom right.", t.dim, 12.5)
+    }
+}
+
+// ─── Queue & Up Next Spotlight ──────────────────────────────────────────────
+
+fn queue(s: State, mut v: ui.View<Msg>, split_mode: bool) {
+    let t = s.t
+    if s.page == 1 { companies(s, mut v) }
+    if s.rows.is_empty() {
+        if s.page == 1 && s.lib.entries.is_empty() { return }
+        let empty = if s.page == 2 && s.query == "" && s.filter == 0 { "All caught up. Solves come back for review tomorrow." }
+            else if s.page == 4 && s.query == "" { "Add a technology to start tracking your stack." }
+            else { "No matches. Try another search or filter." }
+        let empty_st = v.style(ui.Style {
+            bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 8.0,
+            pad: ui.Insets.all(16.0)
+        })
+        v.row("empty", ui.Box { style: empty_st }) { mut v => text(mut v, empty, t.dim, 14.0) }
+        return
+    }
+    let end = std.num.min(s.rows.len(), s.offset + 40)
+    let wide = v.width() >= 760.0
+    let row_st = v.style(ui.Style {
+        bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 8.0,
+        hover_bg: .Some(ui.Color.mix_srgb(t.surface, t.ink, 0.055)),
+        hover_border: .Some(t.border_strong)
+    })
+    let selected_st = v.style(ui.Style {
+        bg: .Some(ui.Color.mix_srgb(t.surface, t.accent, 0.12)), border_w: 1.0,
+        border: .Some(ui.Color.mix_srgb(t.bg, t.accent, 0.55)), radius: 8.0,
+        hover_bg: .Some(ui.Color.mix_srgb(t.surface, t.accent, 0.16))
+    })
+    let hero_st = v.style(ui.Style {
+        bg: .Some(ui.Color.mix_srgb(t.bg, t.accent, 0.11)), border_w: 1.0,
+        border: .Some(ui.Color.mix_srgb(t.bg, t.accent, 0.60)), radius: 10.0,
+        hover_bg: .Some(ui.Color.mix_srgb(t.bg, t.accent, 0.15))
+    })
+    for j in s.offset..end {
+        let r = s.rows[j]
+        let i = r.index
+        let c = s.lib.cards[i]
+        let next = j == 0 && !r.done && s.page <= 1
+        let is_sel = split_mode && s.selected == i
+        let style = if next { hero_st } else if is_sel { selected_st } else { row_st }
+        let pad = if next { ui.Insets.xy(14.0, 12.0) } else { ui.Insets.xy(13.0, 9.0) }
+        v.row_ix(i, ui.Box { style, gap: 10.0, pad, align: .Center }) { mut v =>
+            v.col("name", ui.Box { gap: 4.0 }) { mut v =>
+                if next {
+                    v.row("hero-meta", ui.Box { gap: 7.0, align: .Center }) { mut v =>
+                        mono(mut v, "UP NEXT", t.accent, 11.0)
+                        if r.count > 1 {
+                            pill(mut v, "sh", "Shared by ${r.count} companies", t.blue,
+                                ui.Color.mix_srgb(t.bg, t.blue, 0.16), ui.Color.mix_srgb(t.bg, t.blue, 0.40), 11.0, false)
+                        }
+                        if c.level != "" {
+                            let lc = level_color(c.level, t)
+                            pill(mut v, "hlvl", c.level, lc,
+                                ui.Color.mix_srgb(t.bg, lc, 0.16), ui.Color.mix_srgb(t.bg, lc, 0.38), 11.0, false)
+                        }
+                    }
+                }
+                let prefix = if c.starred > 0 { "★ " } else { "" }
+                if next {
+                    bold_text(mut v, "$prefix${c.title}", t.ink, 17.5)
+                } else {
+                    v.row("title-line", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                        text(mut v, "$prefix${c.title}", if r.done { t.green } else { t.ink }, 14.5)
+                        if !split_mode && wide && c.topic != "" {
+                            pill(mut v, "tp", c.topic, t.dim, t.bg, t.border, 11.0, false)
+                        }
+                    }
+                }
+                let info = if next {
+                    if r.names == "" { c.topic.clone() } else if c.topic == "" { r.names.clone() }
+                    else { "${c.topic} · ${r.names}" }
+                } else if split_mode || !wide {
+                    if r.names == "" { c.topic.clone() } else if c.topic == "" { r.names.clone() }
+                    else { "${c.topic} · ${r.names}" }
+                } else {
+                    r.names.clone()
+                }
+                let freq = if r.frequency >= 0.0 { "  ${r.frequency}%" } else { "" }
+                if info != "" || freq != "" { mono(mut v, "$info$freq", t.dim, 11.5) }
+            }
+            v.on_click(if split_mode { .Inspect(i) } else { .Select(i) })
+            if !next && wide && c.level != "" {
+                let lc = level_color(c.level, t)
+                pill(mut v, "lvl", c.level, lc,
+                    ui.Color.mix_srgb(t.bg, lc, 0.14), ui.Color.mix_srgb(t.bg, lc, 0.36), 11.5, false)
+            }
+            if next && wide && !split_mode { button(mut v, t, "details", "Details", false, .Select(i)) }
+            if s.page == 2 { button(mut v, t, "review", "Review", true, .Select(i)) }
+            else { action(c, i, t, next, mut v) }
+        }
+    }
+    if s.rows.len() > 40 {
+        v.row("pages", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            if s.offset > 0 { button(mut v, t, "prev", "Previous", false, .Offset(s.offset - 40)) }
+            mono(mut v, "${s.offset + 1}–$end of ${s.rows.len()}", t.dim, 12.0)
+            if end < s.rows.len() { button(mut v, t, "next", "Next", false, .Offset(end)) }
+        }
+    }
+}
+
+// ─── Shortcuts Overlay ──────────────────────────────────────────────────────
+
+fn shortcuts(s: State, mut v: ui.View<Msg>) {
+    let t = s.t
+    let card_st = v.style(ui.Style {
+        bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 10.0,
+        pad: ui.Insets.all(14.0)
+    })
+    v.col("sc-pages", ui.Box { gap: 8.0, style: card_st }) { mut v =>
+        mono(mut v, "WORKSPACE PAGES", t.dim, 11.0)
+        for i in 0..7u64 {
+            button(mut v, t, PAGES[i], "Ctrl+${i+1}    ${PAGES[i]}", s.page == i, .Page(i))
+        }
+    }
+    v.col("sc-keys", ui.Box { gap: 7.0, style: card_st }) { mut v =>
+        mono(mut v, "KEYBOARD SHORTCUTS", t.dim, 11.0)
+        mono(mut v, "Ctrl+L       Cycle layout (Queue / Split / Cockpit)", t.accent, 12.5)
+        mono(mut v, "Ctrl+F       Focus search", t.ink, 12.5)
+        mono(mut v, "Ctrl+N       Add item or import CSV", t.ink, 12.5)
+        mono(mut v, "Ctrl+Enter   Open first result, toggle solve, or submit", t.ink, 12.5)
+        mono(mut v, "Ctrl+S       Save current study note", t.ink, 12.5)
+        mono(mut v, "Esc          Back to list", t.ink, 12.5)
+        mono(mut v, "Ctrl+R       Reload Omarchy theme and local data", t.ink, 12.5)
+        mono(mut v, "Ctrl+Q / W   Quit", t.ink, 12.5)
+    }
+}
+
+// ─── Main Column (Shared across all 3 Layouts) ──────────────────────────────
+
+fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cockpit_mode: bool) {
+    let t = s.t
+    let list = s.screen == "list"
+    let can_add = s.page != 2 && s.page != 6
+    let pad: f32 = if full { 18.0 } else { 12.0 }
+
+    v.col("main", ui.Box { h: .Fill, gap: 11.0, pad: ui.Insets.all(pad) }) { mut v =>
+        // Header row
+        v.row("heading", ui.Box { align: .Center, gap: 9.0 }) { mut v =>
+            if !list { button(mut v, t, "back", "Back", false, .Back) }
+            else if !full && !cockpit_mode { button(mut v, t, "menu", "Menu", false, .Help) }
+            bold_text(mut v, if s.screen == "help" { "Shortcuts" } else { PAGES[s.page] }, t.ink, 22.0)
+            if list && s.page <= 1 {
+                pill(mut v, "meta", "Problems: ${s.rows.len()} · Unsolved first", t.dim, t.panel, t.border, 11.5, true)
+            }
+            v.spacer("expand", .Fill, .Hug)
+            if !cockpit_mode && full { layout_switcher(s, mut v) }
+            if can_add && list {
+                button(mut v, t, "add", if s.page == 1 { "Import CSV" } else { "+ Add" }, true, .New)
+            }
+        }
+
+        // Search & segmented filters
+        if list && s.page != 6 {
+            if !cockpit_mode || v.width() < 960.0 {
+                v.row("tools", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                    let spec = field(mut v, t)
+                    v.field("search", "Search  Ctrl+F", s.query, spec, { move value => .Search(move value) })
+                }
+            }
+            filter_bar(s, mut v, split_mode || !full)
+        }
+
+        if s.status != "" {
+            pill(mut v, "status", s.status, t.accent,
+                ui.Color.mix_srgb(t.bg, t.accent, 0.14), ui.Color.mix_srgb(t.bg, t.accent, 0.42), 12.5, false)
+        }
+
+        v.scroll("${s.page}-${s.screen}-${s.offset}", ui.Box { h: .Fill }) { mut v =>
+            v.col("content", ui.Box { gap: if list { 6.0 } else { 12.0 } }) { mut v =>
+                if s.screen == "help" { shortcuts(s, mut v) }
+                else if s.screen == "new" { form(s, mut v) }
+                else if s.screen == "detail" { detail(s, mut v) }
+                else if s.page == 6 { activity(s, mut v) }
+                else { queue(s, mut v, split_mode) }
+            }
+        }
+    }
+}
+
+// ─── Top-Level Draw Entry ───────────────────────────────────────────────────
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = s.t
+    let list = s.screen == "list"
+    let can_add = s.page != 2 && s.page != 6
+    let cmd = ui.Mods { cmd: true }
+    v.key(.Char { ch: 'q' }, cmd, .Quit)
+    v.key(.Char { ch: 'w' }, cmd, .Quit)
+    v.key(.Char { ch: 'r' }, cmd, .Reload)
+    v.key(.Char { ch: 'l' }, cmd, .CycleLayout)
+    v.key(.F { n: 1 }, ui.Mods {}, .Help)
+    v.key(.Escape, ui.Mods {}, .Back)
+    for i in 0..7u64 { v.key(.Char { ch: 49u32 + i.to_u32() }, cmd, .Page(i)) }
+    if list && s.page != 6 {
+        v.key(.Char { ch: 'f' }, cmd, .Find)
+        if can_add { v.key(.Char { ch: 'n' }, cmd, .New) }
+        if !s.rows.is_empty() { v.key(.Enter, cmd, .Select(s.rows[s.offset].index)) }
+    }
+    if s.screen == "detail" {
+        v.key(.Char { ch: 's' }, cmd, .Save)
+        if s.selected < s.lib.cards.len() && s.lib.cards[s.selected].kind == "Problem" {
+            v.key(.Enter, cmd, .Solve(s.selected))
+        }
+    }
+    if s.screen == "new" { v.key(.Enter, cmd, .Create) }
+
+    let bg = surface(mut v, t.bg)
+    let full = v.width() >= 730.0 && v.height() > 435.0
+    let split_active = s.layout == 1 && list && s.page != 6 && v.width() >= 920.0
+    let cockpit_active = s.layout == 2 && full
+
+    if cockpit_active {
+        // Option C: Top Command Bar + Study Cockpit
+        v.col("root", ui.Box { style: bg, h: .Fill }) { mut v =>
+            topbar(s, mut v)
+            v.row("body", ui.Box { h: .Fill }) { mut v =>
+                main_column(s, mut v, full, false, true)
+                if list && v.width() >= 880.0 {
+                    cockpit_sidebar(s, mut v)
+                }
+            }
+        }
+    } else {
+        // Option A (Queue) & Option B (Split Master-Detail)
+        v.row("root", ui.Box { style: bg, h: .Fill }) { mut v =>
+            if full { sidebar(s, mut v, split_active) }
+            main_column(s, mut v, full, split_active, false)
+            if split_active { inspector_pane(s, mut v) }
+        }
+    }
+}

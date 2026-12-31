@@ -19,8 +19,6 @@ interface AppLogoProps {
  *   <AppLogo size={40} />          — larger version
  */
 export function AppLogo({ size = 32, showText = true, className }: AppLogoProps) {
-    const r = size / 32  // scale ratio
-
     return (
         <div className={cn("flex items-center gap-2.5 shrink-0 select-none", className)}>
             {/* ── Icon mark ── */}
@@ -33,7 +31,7 @@ export function AppLogo({ size = 32, showText = true, className }: AppLogoProps)
                 aria-hidden="true"
             >
                 {/* Background */}
-                <rect width="32" height="32" rx={8 * r} fill="#ea580c" />
+                <rect width="32" height="32" rx={8} fill="#7361ed" />
 
                 {/* Left bracket */}
                 <path d="M9 10 L9 22" stroke="white" strokeWidth="2.5" strokeLinecap="round" />

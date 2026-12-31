@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=DSA Learning OS
+Comment=Practice coding problems and review study notes
+Exec=dsaos
+Icon=dsaos
+StartupWMClass=dsaos
+Categories=Education;ComputerScience;
+Keywords=DSA;Algorithms;LeetCode;Interview;
+Terminal=false

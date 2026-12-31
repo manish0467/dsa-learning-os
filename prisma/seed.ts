@@ -1,10 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 
-const prisma = new PrismaClient({
-  datasources: {
-    db: { url: process.env.DIRECT_URL },
-  },
-});
+const prisma = new PrismaClient();
 
 const TAGS = [
   "Array",
@@ -46,5 +42,8 @@ async function main() {
 }
 
 main()
-  .catch(console.error)
+  .catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+  })
   .finally(() => prisma.$disconnect());

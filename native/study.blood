@@ -1,0 +1,109 @@
+namespace dsaos
+
+pub fn slug(text: str) -> str {
+    let url = std.text.ascii_lower_str(text.trim())
+    let parts = url.split("/")
+    let key = ""
+    if parts.len() == 1 { key = url.replace(" ", "-") }
+    else if parts.len() >= 5 && (parts[0] == "https:" || parts[0] == "http:") &&
+        parts[1] == "" && (parts[2] == "leetcode.com" || parts[2] == "www.leetcode.com") &&
+        parts[3] == "problems" { key = parts[4].clone() }
+    if key.starts_with("-") || key.ends_with("-") || key.contains("--") { return "" }
+    for c in key.chars() {
+        if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') { return "" }
+    }
+    move key
+}
+
+pub fn seed() needs { sql.Db } fails { sql.Error } {
+    // These are general practice picks, never attributed to a company.
+    let picks = [
+        "Two Sum|Hash Map|Easy", "Valid Parentheses|Stack|Easy", "Binary Search|Binary Search|Easy",
+        "Merge Intervals|Sorting|Medium", "Best Time to Buy and Sell Stock|Array|Easy",
+        "Valid Anagram|Hash Map|Easy", "3Sum|Two Pointers|Medium",
+        "Longest Substring Without Repeating Characters|Sliding Window|Medium",
+        "House Robber|Dynamic Programming|Medium", "Trapping Rain Water|Two Pointers|Hard",
+        "Reverse Linked List|Linked List|Easy", "Maximum Depth of Binary Tree|Tree|Easy",
+        "LRU Cache|Design|Medium", "Number of Islands|Graph|Medium",
+        "Course Schedule|Topological Sort|Medium", "Merge k Sorted Lists|Heap|Hard",
+    ]
+    for row in picks {
+        let p = row.split("|")
+        let _ = add("Problem", p[0], slug(p[0]), p[1], p[2])?
+        let _ = add("Topic", p[1], std.text.ascii_lower_str(p[1]), "", "")?
+    }
+    let docs = [
+        "LeetCode|Practice|https://leetcode.com/problemset/",
+        "NeetCode|Study plans|https://neetcode.io/roadmap",
+        "VisuAlgo|Visualization|https://visualgo.net/en",
+        "Big-O Cheat Sheet|Complexity|https://www.bigocheatsheet.com/",
+        "CP-Algorithms|Algorithms|https://cp-algorithms.com/",
+        "USACO Guide|Competitive programming|https://usaco.guide/",
+        "Blood|Language|https://blood-lang.org/",
+        "SQLite|Database|https://sqlite.org/docs.html",
+    ]
+    for row in docs {
+        let p = row.split("|")
+        let _ = add("Resource", p[0], p[2], p[1], "")?
+    }
+}
+
+pub fn solve(c: Card, day: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx_write(|mut tx: sql.Tx| {
+        if c.solved == 0 {
+            let _ = tx.exec(sql"UPDATE cards SET solved=$day, due=${day+1} WHERE id=${c.id}")?
+            let _ = tx.exec(sql"INSERT OR IGNORE INTO events VALUES($day,${c.id},-1)")?
+        } else {
+            let _ = tx.exec(sql"UPDATE cards SET solved=0,due=0,reps=0,interval=0,ease=250 WHERE id=${c.id}")?
+            let _ = tx.exec(sql"DELETE FROM events WHERE card=${c.id} AND grade=-1")?
+        }
+    })?
+}
+
+pub fn review(c: Card, quality: i64, day: i64) needs { sql.Db } fails { sql.Error } {
+    let miss = 5 - quality
+    let ease = std.num.max(130, c.ease + 10 - miss * (8 + 2 * miss))
+    let reps = if quality < 3 { 0 } else { c.reps + 1 }
+    let span = if reps <= 1 { 1 } else if reps == 2 { 6 } else { (c.interval * ease + 50) / 100 }
+    let next = day + span
+    sql.tx_write(|mut tx: sql.Tx| {
+        let _ = tx.exec(sql"UPDATE cards SET due=$next,interval=$span,ease=$ease,reps=$reps WHERE id=${c.id}")?
+        let _ = tx.exec(sql"INSERT OR IGNORE INTO events VALUES($day,${c.id},$quality)")?
+    })?
+}
+
+pub fn streak(lib: Library, day: i64) -> i64 {
+    let last = day + 1
+    let count: i64 = 0
+    for e in lib.events {
+        if e.grade != -1 || e.day >= last { continue }
+        if count == 0 && e.day == day - 1 { last -= 1 }
+        if e.day != last - 1 { break }
+        count += 1
+        last = e.day
+    }
+    count
+}
+
+test "solving schedules a review and undo keeps the card" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        seed()?
+        seed()?
+        let start = load()?
+        solve(start.cards[0], 100)?
+        let first = load()?
+        assert streak(first, 101) == 1
+        assert first.cards[0].due == 101
+        review(first.cards[0], 5, 101)?
+        let second = load()?
+        review(second.cards[0], 5, 102)?
+        let third = load()?
+        assert third.cards[0].due == 108
+        review(third.cards[0], 1, 108)?
+        let fourth = load()?
+        assert fourth.cards[0].due == 109
+        solve(fourth.cards[0], 109)?
+        assert streak(load()?, 100) == 0
+    }
+}

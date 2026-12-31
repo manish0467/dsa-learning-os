@@ -1,15 +1,10 @@
-import { getServerSession } from "next-auth"
 import { NextResponse } from "next/server"
-import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 
-export async function GET() {
-  const session = await getServerSession(authOptions)
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  const userId = (session.user as any).id
+export const dynamic = "force-dynamic"
 
+export async function GET() {
   const topics = await prisma.dsaTopic.findMany({
-    where: { userId },
     select: { id: true, name: true, order: true },
     orderBy: { name: "asc" },
   })
@@ -17,13 +12,9 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const session = await getServerSession(authOptions)
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  const userId = (session.user as any).id
-
   const body = await req.json()
   const topic = await prisma.dsaTopic.create({
-    data: { ...body, userId },
+    data: body,
     include: { problems: true, resources: true },
   })
   return NextResponse.json(topic, { status: 201 })

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useCallback, useMemo } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import {
     Home, Code2, Brain, Layers, BookOpen,
-    CalendarDays, Settings, Search,
+    CalendarDays, Settings, Search, Building2,
     CornerDownLeft, X, Keyboard
 } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -42,6 +42,16 @@ const NAV_COMMANDS: Command[] = [
         icon: <Code2 size={14} />,
         group: "Navigation",
         keywords: "problems coding algorithms easy medium hard",
+    },
+    {
+        id: "companies",
+        label: "Company Prep",
+        description: "Target companies & practice lists",
+        href: "/companies",
+        shortcut: ["G", "C"],
+        icon: <Building2 size={14} />,
+        group: "Navigation",
+        keywords: "interview recommendations csv frequency overlap companies",
     },
     {
         id: "dsa",
@@ -86,12 +96,12 @@ const NAV_COMMANDS: Command[] = [
     {
         id: "settings",
         label: "Settings",
-        description: "Account & integrations",
+        description: "Local workspace & LeetCode sync",
         href: "/settings",
         shortcut: ["G", "S"],
         icon: <Settings size={14} />,
         group: "Navigation",
-        keywords: "account leetcode sync username preferences",
+        keywords: "workspace leetcode sync username preferences",
     },
 ]
 
@@ -176,6 +186,8 @@ export function AppKeybindings() {
         }
 
         const onKeyDown = (e: KeyboardEvent) => {
+            if (e.defaultPrevented || e.isComposing) return
+            if (document.querySelector("dialog[open], [role=dialog][aria-modal=true]")) return
             // ⌘K / Ctrl+K — toggle command palette
             if ((e.metaKey || e.ctrlKey) && e.key === "k") {
                 e.preventDefault()
@@ -207,18 +219,17 @@ export function AppKeybindings() {
                 return
             }
 
-            // / key — focus the home search bar (if on home page) or navigate home
+            // Prefer search on the current page before navigating home.
             if (e.key === "/" && !isEditableTarget(e.target) && !e.metaKey && !e.ctrlKey) {
                 e.preventDefault()
                 clearG()
 
-                // Try to find the home search input anywhere in the DOM
-                const homeInput = document.querySelector<HTMLInputElement>(
-                    "[data-home-search]"
+                const searchInput = document.querySelector<HTMLInputElement>(
+                    "[data-home-search], [data-library-search], [data-prep-search]"
                 )
-                if (homeInput) {
-                    homeInput.focus()
-                    homeInput.select()
+                if (searchInput) {
+                    searchInput.focus()
+                    searchInput.select()
                 } else {
                     // Not on home — navigate there first, search will autofocus via URL
                     router.push("/?focus=search")

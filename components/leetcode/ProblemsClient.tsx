@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useMemo } from "react"
+import { useRouter } from "next/navigation"
 import { Plus, Search, Filter } from "lucide-react"
 import type { ProblemWithTags, TagType } from "@/types"
 import { ProblemsTable } from "./ProblemsTable"
@@ -23,6 +24,7 @@ export function ProblemsClient({
   initialProblems: ProblemWithTags[]
   tags: TagType[]
 }) {
+  const router = useRouter()
   const [problems, setProblems] = useState(initialProblems)
   const [view, setView] = useState<ViewFilter>("all")
   const [search, setSearch] = useState("")
@@ -60,6 +62,7 @@ export function ProblemsClient({
   }
 
   function onSaved(saved: ProblemWithTags) {
+    router.refresh()
     setProblems((prev) => {
       const idx = prev.findIndex((p) => p.id === saved.id)
       if (idx >= 0) {
@@ -73,6 +76,7 @@ export function ProblemsClient({
   }
 
   function onDeleted(id: string) {
+    router.refresh()
     setProblems((prev) => prev.filter((p) => p.id !== id))
     setModalOpen(false)
   }

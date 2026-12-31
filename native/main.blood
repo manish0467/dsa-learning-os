@@ -1,0 +1,219 @@
+namespace dsaos
+
+fn read_sheet(path: str) -> Option<Vec<Question>> needs { std.sys.Fs } {
+    let info: Option<std.sys.Stat> = try std.sys.Fs.stat(path)
+    let .Some(file) = info else { return .None }
+    if file.kind != .File || file.len > 750 * 1024 { return .None }
+    let data = std.sys.Fs.read(path) ?? []
+    if data.len() > 750 * 1024 { return .None }
+    let rows: Option<Vec<Question>> = try parse_sheet(data)
+    move rows
+}
+
+fn create(mut s: State) needs { sql.Db, std.sys.Fs } fails { sql.Error } {
+    let title = s.title.trim()
+    if title == "" { s.status = "Enter a name first."; return }
+    let link = s.link.trim()
+    if s.page == 1 {
+        let .Some(qs) = read_sheet(link) else {
+            s.status = "Check the CSV path, header and data. Maximum size: 750 KiB."
+            return
+        }
+        import_list(title, qs)?
+        s.status = "Imported ${qs.len()} rows for $title."
+    } else {
+        let level = ""
+        if s.page == 0 {
+            link = slug(if link == "" { title } else { link })
+            if link == "" { s.status = "Use a LeetCode problem URL or slug."; return }
+            level = LEVELS[s.level].clone()
+        } else if s.page == 5 {
+            if !link.starts_with("https://") { s.status = "Use an https:// resource URL."; return }
+        } else { link = std.text.ascii_lower_str(title) }
+        let id = add(KINDS[s.page],title,link,s.topic.trim(),level)?
+        for c in s.lib.cards {
+            if c.id == id { s.status = "That item is already in the list."; return }
+        }
+        s.status = "Added $title."
+    }
+    s.screen = "list"
+    s.query = ""
+    s.company = ""
+    s.filter = 0
+    s.difficulty = 0
+    s.offset = 0
+}
+
+fn main_key(layout: u64) -> ui.Id {
+    if layout == 2 { ui.key("root").child("body").child("main") }
+    else { ui.key("root").child("main") }
+}
+
+fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
+    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
+    s.day = today()
+    s.status = ""
+    match move msg {
+        .Quit => { cmds.quit(); return }
+        .Help => { s.screen = "help"; return }
+        .Back => { s.screen = "list"; sync_selection(mut s); return }
+        .Page(n) => { page(mut s,n); return }
+        .Layout(n) => {
+            s.layout = n % 3
+            let _ = try set_pref("layout", s.layout)
+            if s.screen == "list" { sync_selection(mut s) }
+            return
+        }
+        .CycleLayout => {
+            s.layout = (s.layout + 1) % 3
+            let _ = try set_pref("layout", s.layout)
+            if s.screen == "list" { sync_selection(mut s) }
+            return
+        }
+        .New => {
+            s.title = ""; s.link = ""; s.topic = ""; s.level = 1
+            s.screen = "new"
+            cmds.focus(main_key(s.layout).child("${s.page}-new-${s.offset}").child("content").child("form-card").child("title"))
+            return
+        }
+        .Find => {
+            if s.layout == 2 { cmds.focus(ui.key("root").child("topbar").child("search-wrap").child("search")) }
+            else { cmds.focus(ui.key("root").child("main").child("tools").child("search")) }
+            return
+        }
+        .Select(i) => {
+            s.selected = i
+            s.note = s.lib.cards[i].note.clone()
+            s.screen = "detail"
+            return
+        }
+        .Inspect(i) => {
+            s.selected = i
+            s.note = s.lib.cards[i].note.clone()
+            return
+        }
+        .Reload => s.t = desktop_theme()
+        .Search(text) => { s.query = move text; s.offset = 0; refresh(mut s); return }
+        .Offset(n) => { s.offset = n; return }
+        .Filter => {
+            let limit: u64 = if s.page <= 1 { 5 } else { 2 }
+            s.filter = (s.filter + 1) % limit
+            s.offset = 0; refresh(mut s); return
+        }
+        .SetFilter(n) => {
+            let limit: u64 = if s.page <= 1 { 5 } else { 2 }
+            s.filter = n % limit
+            s.offset = 0; refresh(mut s); return
+        }
+        .Difficulty => { s.difficulty = (s.difficulty+1)%4; s.offset = 0; refresh(mut s); return }
+        .SetDifficulty(n) => { s.difficulty = n % 4; s.offset = 0; refresh(mut s); return }
+        .Company(name) => {
+            s.company = if s.company == name { "" } else { move name }
+            s.offset = 0; refresh(mut s); return
+        }
+        .Target(name) => {
+            let _ = sql"UPDATE targets SET active=1-active WHERE company=$name".exec()?
+        }
+        .Level(n) => { s.level = n; return }
+        .Title(text) => { s.title = move text; return }
+        .Link(text) => { s.link = move text; return }
+        .Topic(text) => { s.topic = move text; return }
+        .Note(text) => {
+            s.note = move text
+            if s.selected >= s.lib.cards.len() { return }
+            let id = s.lib.cards[s.selected].id
+            let _ = sql"UPDATE cards SET note=${s.note} WHERE id=$id".exec()?
+            s.lib.cards[s.selected].note = s.note.clone()
+            if s.query != "" { refresh(mut s) }
+            return
+        }
+        .Create => create(mut s)?
+        .Save => {
+            if s.selected >= s.lib.cards.len() { return }
+            let id = s.lib.cards[s.selected].id
+            let _ = sql"UPDATE cards SET note=${s.note} WHERE id=$id".exec()?
+            s.status = "Note saved."
+        }
+        .Solve(i) => solve(s.lib.cards[i],s.day)?
+        .Star(i) => {
+            let _ = sql"UPDATE cards SET starred=1-starred WHERE id=${s.lib.cards[i].id}".exec()?
+        }
+        .Advance(i) => {
+            let c = s.lib.cards[i]
+            let next = (c.stage+1)%4
+            let when = if next != 0 && c.kind == "Topic" { s.day } else { 0 }
+            let _ = sql"UPDATE cards SET stage=$next,due=$when WHERE id=${c.id}".exec()?
+        }
+        .Grade(i,quality) => {
+            review(s.lib.cards[i],quality,s.day)?
+            if s.screen == "detail" { s.screen = "list" }
+            s.status = "Review saved."
+        }
+        .Visit(i) => {
+            let c = s.lib.cards[i]
+            let url = if c.kind == "Problem" { "https://leetcode.com/problems/${c.link}/" } else { c.link.clone() }
+            if !url.starts_with("https://") { s.status = "Invalid link."; return }
+            let cmd = std.sys.argv_command(["xdg-open",move url])
+            let opened: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+            if opened.is_none() { s.status = "Could not open the link with xdg-open." }
+            return
+        }
+    }
+    s.lib = load()?
+    refresh(mut s)
+}
+
+fn start() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Process, ui.WindowHost } fails { sql.Error, std.sys.IoError } {
+    let home = std.os.env("HOME") ?? ""
+    let base = std.os.env("XDG_DATA_HOME") ?? ""
+    if !base.starts_with("/") && home.starts_with("/") { base = "$home/.local/share" }
+    if !base.starts_with("/") { return 1 }
+    let dir = "$base/dsaos"
+    std.sys.Fs.make_dir_all(dir)?
+    provide { sql.sqlite.Open("$dir/workspace.db", .{}) } {
+        setup()?
+        if sql"SELECT count(*) FROM cards".scalar<i64>()? == 0 {
+            sql.tx_write(|mut tx: sql.Tx| {
+                provide { sql.InTx(tx.id()) } { seed()? }
+            })?
+        }
+        let args = std.os.args()
+        if args.len() == 3 && args[0] == "import" && args[1].trim() != "" {
+            let .Some(qs) = read_sheet(args[2]) else {
+                std.sys.Stdio.eprintln("Cannot read CSV. Check path, size and headers.")
+                return 1
+            }
+            import_list(args[1].trim(),qs)?
+            std.sys.Stdio.write_out("Imported ${qs.len()} rows.\n")?
+            return 0
+        }
+        let saved_layout = get_pref("layout", 0) % 3
+        let s = State { lib: load()?, t: desktop_theme(), day: today(), layout: saved_layout }
+        refresh(mut s)
+        if args.len() > 0 {
+            if args[0] == "status" {
+                let done = sql"SELECT count(*) FROM cards WHERE solved>0".scalar<i64>()?
+                std.sys.Stdio.write_out("$done / ${s.rows.len()} solved, ${streak(s.lib,s.day)} day streak\n")?
+                return 0
+            }
+            std.sys.Stdio.write_out("Usage: dsaos [status | import COMPANY CSV]\n")?
+            return if args[0] == "--help" { 0 } else { 1 }
+        }
+        ui.app.run("DSAOS", 1080.0, 680.0, move s, draw,
+            |mut state: State, move msg: Msg, mut cmds: ui.Cmds<Msg>| {
+                if (try dispatch(mut state, move msg, mut cmds)) is .Err(_) {
+                    state.status = "Storage error. Reload with Ctrl+R and try again."
+                }
+            })
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let result: Option<u8> = try start()
+        match result {
+            .Some(code) => code
+            .None => { std.sys.Stdio.eprintln("DSAOS: cannot open the local workspace."); 1 }
+        }
+    }
+}
