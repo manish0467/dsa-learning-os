@@ -101,7 +101,7 @@ On a topic, **Done-when check** picks two unsolved Medium problems whose topic t
 | Review | Due queue, redo ladder, four recall grades, spaced scheduling, pattern drill flashcards (`Ctrl+D`) | Full rating controls and weekly history |
 | Topics and tech stack | Create, cycle stages, write notes, 25-minute done-when check, 45-minute mock interview (`Ctrl+M`), weak-topic alert banner | Drag-and-drop board, explicit problem links, projects and attachments |
 | Library | Starter links, add links, search and star | Full catalog, fuzzy search and view preferences |
-| Activity | Solve streak, 12-week heatmap, weak-topic diagnostics panel (<60% clean flagged), weekly review (`Ctrl+K`) with Markdown export, contest log (`Ctrl+O`), Codeforces rating history + solved sync + practice queue (`Ctrl+P`) | Year view |
+| Activity | Solve streak, 12-week heatmap (attempt-backed stats only), weak-topic diagnostics panel (<60% clean flagged), weekly review (`Ctrl+K`) with Markdown export, contest log (`Ctrl+O`), Codeforces rating history + solved sync + practice queue (`Ctrl+P`) | Year view |
 | Data | Dedicated local SQLite file with additive migrations and automatic daily backups (newest 14 kept) | Safe migration of existing web data |
 
 Use the [web app](../README.md#getting-started-web) for features still in progress. Changes in one workspace do not appear in the other.

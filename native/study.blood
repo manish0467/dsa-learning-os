@@ -73,6 +73,30 @@ pub fn review(c: Card, quality: i64, day: i64) needs { sql.Db } fails { sql.Erro
     })?
 }
 
+pub fn has_attempt(lib: Library, card: i64) -> bool {
+    for a in lib.attempts {
+        if a.card == card { return true }
+    }
+    false
+}
+
+pub fn counted_solved(lib: Library, c: Card) -> bool {
+    c.kind == "Problem" && c.solved > 0 && has_attempt(lib, c.id)
+}
+
+pub fn stats_streak(lib: Library, day: i64) -> i64 {
+    let last = day + 1
+    let count: i64 = 0
+    for e in lib.events {
+        if e.grade != -1 || e.day >= last || !has_attempt(lib, e.card) { continue }
+        if count == 0 && e.day == day - 1 { last -= 1 }
+        if e.day != last - 1 { break }
+        count += 1
+        last = e.day
+    }
+    count
+}
+
 pub fn streak(lib: Library, day: i64) -> i64 {
     let last = day + 1
     let count: i64 = 0
@@ -106,5 +130,25 @@ test "solving schedules a review and undo keeps the card" {
         assert fourth.cards[0].due == 109
         solve(fourth.cards[0], 109)?
         assert streak(load()?, 100) == 0
+    }
+}
+
+test "pre-solved problem with no attempt row does not count toward stats" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        seed()?
+        let initial = load()?
+        // Simulate a pre-solved seed problem with an event row but no attempt row.
+        solve(initial.cards[0], 100)?
+        let pre = load()?
+        assert !counted_solved(pre, pre.cards[0])
+        assert stats_streak(pre, 100) == 0
+
+        // Once logged via attempt, it counts toward stats and streak.
+        apply_attempt(pre.cards[2], 100, 15, false, false, "binary search", false)?
+        let logged = load()?
+        assert !counted_solved(logged, logged.cards[0])
+        assert counted_solved(logged, logged.cards[2])
+        assert stats_streak(logged, 100) == 1
     }
 }

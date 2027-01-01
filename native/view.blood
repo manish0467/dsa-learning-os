@@ -111,10 +111,10 @@ struct Stats {
 }
 
 fn compute_stats(s: State) -> Stats {
-    let st = Stats { day_streak: streak(s.lib, s.day) }
+    let st = Stats { day_streak: stats_streak(s.lib, s.day) }
     for c in s.lib.cards {
         if c.kind == "Problem" { st.total += 1 }
-        if c.solved > 0 { st.solved += 1 }
+        if counted_solved(s.lib, c) { st.solved += 1 }
         if due(c, s.day) || redo_due(s.lib, c.id, s.day) { st.pending += 1 }
     }
     st
@@ -555,6 +555,7 @@ fn cockpit_sidebar(s: State, mut v: ui.View<Msg>) {
             let today_count: i64 = 0
             for e in s.lib.events {
                 if e.day <= s.day - 84 || e.day > s.day { continue }
+                if e.grade == -1 && !has_attempt(s.lib, e.card) { continue }
                 if e.day == s.day { today_count += 1 }
                 let w = ((e.day - (s.day - 83)) / 7).to_u64()
                 week_counts.insert(w, (week_counts.get(w) ?? 0) + 1)
@@ -630,7 +631,7 @@ fn companies(s: State, mut v: ui.View<Msg>) {
         let done: Map<i64, bool> = Map.new()
         let solved: Map<str, i64> = Map.new()
         let totals: Map<str, i64> = Map.new()
-        for c in s.lib.cards { if c.solved > 0 { done.insert(c.id, true) } }
+        for c in s.lib.cards { if counted_solved(s.lib, c) { done.insert(c.id, true) } }
         for e in s.lib.entries {
             totals.insert(e.company.clone(), (totals.get(e.company) ?? 0) + 1)
             if done.get(e.card) ?? false { solved.insert(e.company.clone(), (solved.get(e.company) ?? 0) + 1) }
@@ -660,6 +661,7 @@ fn activity(s: State, mut v: ui.View<Msg>) {
     let reviews: i64 = 0
     for e in s.lib.events {
         if e.day <= s.day - 84 || e.day > s.day { continue }
+        if e.grade == -1 && !has_attempt(s.lib, e.card) { continue }
         days.insert(e.day, (days.get(e.day) ?? 0) + 1)
         if e.grade == -1 { solves += 1 } else { reviews += 1 }
     }
@@ -678,7 +680,7 @@ fn activity(s: State, mut v: ui.View<Msg>) {
         }
         v.col("s-streak", ui.Box { gap: 4.0, style: card_st }) { mut v =>
             mono(mut v, "CURRENT STREAK", t.dim, 11.0)
-            mono(mut v, "${streak(s.lib, s.day)} days", t.amber, 22.0)
+            mono(mut v, "${stats_streak(s.lib, s.day)} days", t.amber, 22.0)
         }
     }
     v.row("act-actions", ui.Box { gap: 8.0, align: .Center }) { mut v =>

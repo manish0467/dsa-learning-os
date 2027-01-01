@@ -459,7 +459,7 @@ pub fn build_weekly_review(lib: Library, day: i64, start: i64) -> WeeklyReview {
         if a.kind != "redo" { solved_ids.insert(a.card) }
     }
     for e in lib.events {
-        if e.grade == -1 && e.day >= from_day && e.day <= to_day {
+        if e.grade == -1 && e.day >= from_day && e.day <= to_day && has_attempt(lib, e.card) {
             solved_ids.insert(e.card)
         }
     }
