@@ -49,6 +49,14 @@ pub fn daily_new() -> u64 needs { sql.Db } {
     get_pref("daily_new", 1)
 }
 
+pub fn exam_mode() -> bool needs { sql.Db } {
+    get_pref("exam_mode", 0) != 0
+}
+
+pub fn set_exam_mode(on: bool) needs { sql.Db } fails { sql.Error } {
+    set_pref("exam_mode", if on { 1 } else { 0 })?
+}
+
 pub fn week_tag(topic: str) -> i64 {
     let t = topic.trim()
     if t.len() < 2 { return 0 }

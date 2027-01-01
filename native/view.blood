@@ -727,18 +727,29 @@ fn queue(s: State, mut v: ui.View<Msg>, split_mode: bool) {
     if s.page == PAGE_TODAY {
         let week = roadmap_week(s.day, s.start)
         let note = if before_start(s.day, s.start) { " · ${start_note(s.start)}" } else { "" }
+        let banner_bd = if s.exam_mode { ui.Color.mix_srgb(t.bg, t.amber, 0.55) } else { t.border }
         let banner = v.style(ui.Style {
-            bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 8.0,
+            bg: .Some(t.surface), border_w: 1.0, border: .Some(banner_bd), radius: 8.0,
             pad: ui.Insets.all(12.0)
         })
-        v.col("today-banner", ui.Box { gap: 4.0, style: banner }) { mut v =>
-            bold_text(mut v, "Week $week$note", t.ink, 16.0)
-            text(mut v, "Due redos first, then up to ${s.daily} new Roadmap v4 problem(s) for this week.", t.dim, 12.5)
+        v.col("today-banner", ui.Box { gap: 5.0, style: banner }) { mut v =>
+            v.row("today-head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                bold_text(mut v, "Week $week$note", t.ink, 16.0)
+                if s.exam_mode {
+                    pill(mut v, "exam-pill", "EXAM MODE", t.contrast, t.amber, t.amber, 10.5, true)
+                }
+                v.spacer("th-sp", .Fill, .Hug)
+                button(mut v, t, "exam-toggle", if s.exam_mode { "Exam mode: On" } else { "Exam mode" }, s.exam_mode, .ToggleExam)
+            }
+            let desc = if s.exam_mode { "Exam mode active · Due redos and topic reviews only, no new problems." }
+                else { "Due redos first, then up to ${s.daily} new Roadmap v4 problem(s) for this week." }
+            text(mut v, desc, t.dim, 12.5)
         }
     }
     if s.rows.is_empty() {
         if s.page == PAGE_COMPANIES && s.lib.entries.is_empty() { return }
-        let empty = if s.page == PAGE_TODAY && s.query == "" { "Nothing queued. Import Roadmap v4 or wait for the next redo." }
+        let empty = if s.page == PAGE_TODAY && s.exam_mode && s.query == "" { "Exam mode: no due redos or topic reviews right now." }
+            else if s.page == PAGE_TODAY && s.query == "" { "Nothing queued. Import Roadmap v4 or wait for the next redo." }
             else if s.page == PAGE_REVIEW && s.query == "" && s.filter == 0 { "All caught up. Solves come back for review tomorrow." }
             else if s.page == PAGE_TECH && s.query == "" { "Add a technology to start tracking your stack." }
             else { "No matches. Try another search or filter." }
@@ -826,6 +837,8 @@ fn queue(s: State, mut v: ui.View<Msg>, split_mode: bool) {
                 } else {
                     button(mut v, t, "review", "Review", true, .Select(i))
                 }
+            } else if s.page == PAGE_TODAY && c.kind == "Topic" && due(c, s.day) {
+                button(mut v, t, "review", "Review", next, .Select(i))
             }
             else { action(c, i, t, next, mut v) }
         }
@@ -856,6 +869,7 @@ fn shortcuts(s: State, mut v: ui.View<Msg>) {
     v.col("sc-keys", ui.Box { gap: 7.0, style: card_st }) { mut v =>
         mono(mut v, "KEYBOARD SHORTCUTS", t.dim, 11.0)
         mono(mut v, "Ctrl+L       Cycle layout (Queue / Split / Cockpit)", t.accent, 12.5)
+        mono(mut v, "Ctrl+E       Toggle exam mode (due redos & topic reviews only)", t.ink, 12.5)
         mono(mut v, "Ctrl+F       Focus search", t.ink, 12.5)
         mono(mut v, "Ctrl+N       Add item or import CSV", t.ink, 12.5)
         mono(mut v, "Ctrl+Enter   Open first result, undo solve, submit form", t.ink, 12.5)
@@ -952,6 +966,9 @@ fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cock
             }
             if list && s.page == PAGE_TODAY {
                 pill(mut v, "meta", "Week ${roadmap_week(s.day, s.start)} · ${s.rows.len()} queued", t.dim, t.panel, t.border, 11.5, true)
+                if s.exam_mode {
+                    pill(mut v, "exam-ind", "Exam mode", t.contrast, t.amber, t.amber, 11.0, true)
+                }
             }
             v.spacer("expand", .Fill, .Hug)
             if !cockpit_mode && full { layout_switcher(s, mut v) }
@@ -1006,6 +1023,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'w' }, cmd, .Quit)
     v.key(.Char { ch: 'r' }, cmd, .Reload)
     v.key(.Char { ch: 'l' }, cmd, .CycleLayout)
+    v.key(.Char { ch: 'e' }, cmd, .ToggleExam)
     v.key(.F { n: 1 }, ui.Mods {}, .Help)
     v.key(.Escape, ui.Mods {}, .Back)
     for i in 0..PAGE_COUNT { v.key(.Char { ch: 49u32 + i.to_u32() }, cmd, .Page(i)) }

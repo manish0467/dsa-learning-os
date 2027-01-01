@@ -23,7 +23,8 @@ pub enum Msg {
     Advance(u64), Grade(u64,i64), Note(str), Save, Visit(u64), Filter, SetFilter(u64),
     Difficulty, SetDifficulty(u64), Target(str), Company(str), Offset(u64),
     Layout(u64), CycleLayout, Log(u64), Minutes(str), Hint, Solution, Pattern(str),
-    Commit, RedoOk(u64), RedoFail(u64), Check(u64), Pass, Fail, Tick, TimerTick(u64), StopTimer
+    Commit, RedoOk(u64), RedoFail(u64), Check(u64), Pass, Fail, Tick, TimerTick(u64), StopTimer,
+    ToggleExam
 }
 
 pub struct Item {
@@ -71,6 +72,7 @@ pub struct State {
     timer_gen: u64 = 0
     start: i64 = DEFAULT_START
     daily: u64 = 1
+    exam_mode: bool = false
 }
 
 pub fn stage(c: Card) -> str {
@@ -130,6 +132,15 @@ fn refresh_today(mut s: State) {
         if q != "" && !std.text.ascii_lower_str("${c.title} ${c.topic} ${c.note} ${c.link}").contains(q) { continue }
         push_row(mut s, i, "Redo")
         seen.insert(c.id)
+    }
+    if s.exam_mode {
+        for i in 0..s.lib.cards.len() {
+            let c = s.lib.cards[i]
+            if c.kind != "Topic" || !due(c, s.day) { continue }
+            if q != "" && !std.text.ascii_lower_str("${c.title} ${c.topic} ${c.note} ${c.link}").contains(q) { continue }
+            push_row(mut s, i, "Topic review")
+        }
+        return
     }
     let week = roadmap_week(s.day, s.start)
     let cap = s.daily
@@ -212,6 +223,7 @@ pub fn refresh(mut s: State) {
 pub fn load_prefs(mut s: State) needs { sql.Db } {
     s.start = start_day()
     s.daily = daily_new()
+    s.exam_mode = exam_mode()
 }
 
 pub fn page(mut s: State, n: u64) {
@@ -241,5 +253,37 @@ test "the practice queue ranks company overlap and hides solved items on request
         s.filter = 2
         refresh(mut s)
         assert s.rows.len() == 1 && s.rows[0].index == 0
+    }
+}
+
+test "exam mode shows only due redos and topic reviews on Today" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        assert !exam_mode()
+        let redo_id = add("Problem", "Redo Problem", "redo-problem", "W01 Arrays", "Easy")?
+        let new_id = add("Problem", "New Roadmap", "new-roadmap", "W01 Arrays", "Medium")?
+        let topic_id = add("Topic", "Arrays", "arrays", "", "")?
+        let _ = sql"INSERT INTO targets(company,active) VALUES($ROADMAP,1)".exec()?
+        let _ = sql"INSERT INTO entries(card,company,frequency) VALUES($new_id,$ROADMAP,100.0)".exec()?
+        let _ = sql"UPDATE cards SET stage=1, due=103 WHERE id=$topic_id".exec()?
+        let initial = load()?
+        apply_attempt(initial.cards[0], 100, 20, true, false, "map", false)?
+        assert redo_id == initial.cards[0].id
+        let s = State { lib: load()?, t: Palette {}, day: 103, page: PAGE_TODAY, start: 103, daily: 1, exam_mode: false }
+        refresh(mut s)
+        assert s.rows.len() == 2
+        assert s.rows[0].title == "Redo Problem"
+        assert s.rows[1].title == "New Roadmap"
+        set_exam_mode(true)?
+        migrate()?
+        assert exam_mode()
+        load_prefs(mut s)
+        s.start = 103
+        refresh(mut s)
+        assert s.rows.len() == 2
+        assert s.rows[0].title == "Redo Problem"
+        assert s.rows[0].names == "Redo"
+        assert s.rows[1].title == "Arrays"
+        assert s.rows[1].names == "Topic review"
     }
 }

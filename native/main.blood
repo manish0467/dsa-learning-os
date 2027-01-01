@@ -172,6 +172,13 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             s.timer_gen += 1
             return
         }
+        .ToggleExam => {
+            let next = !s.exam_mode
+            set_exam_mode(next)?
+            s.exam_mode = next
+            s.status = if next { "Exam mode on: Today shows due redos and topic reviews only." }
+                else { "Exam mode off." }
+        }
         .Pass => {
             save_check(s.lib.cards[s.check_topic].id, s.day, s.check_a, s.check_b, true)?
             s.screen = "list"
