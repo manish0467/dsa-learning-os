@@ -698,6 +698,49 @@ fn activity(s: State, mut v: ui.View<Msg>) {
         }
         text(mut v, "Each column is one week. Today is at the bottom right.", t.dim, 12.5)
     }
+    v.col("weak-card", ui.Box { gap: 8.0, style: card_st }) { mut v =>
+        let stats = weak_topic_stats(s.lib)
+        let weak_count: u64 = 0
+        for st in stats { if st.weak { weak_count += 1 } }
+        v.row("wk-head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            bold_text(mut v, "Weak-topic panel", t.ink, 15.0)
+            v.spacer("wk-sp", .Fill, .Hug)
+            if weak_count > 0 {
+                pill(mut v, "wk-cnt", "$weak_count flagged (<60% clean)", t.contrast, t.red, t.red, 11.0, true)
+            } else if !stats.is_empty() {
+                pill(mut v, "wk-ok", "All topics >= 60% clean", t.green,
+                    ui.Color.mix_srgb(t.bg, t.green, 0.14), ui.Color.mix_srgb(t.bg, t.green, 0.36), 11.0, true)
+            }
+        }
+        if stats.is_empty() {
+            text(mut v, "Log problem attempts to see per-topic clean first-try rate, average minutes, hint/solution rates, and missed redos.", t.dim, 13.0)
+        } else {
+            let row_st = v.style(ui.Style {
+                bg: .Some(t.bg), border_w: 1.0, border: .Some(t.border), radius: 6.0,
+                pad: ui.Insets.xy(10.0, 8.0)
+            })
+            let weak_st = v.style(ui.Style {
+                bg: .Some(ui.Color.mix_srgb(t.bg, t.red, 0.10)), border_w: 1.0,
+                border: .Some(ui.Color.mix_srgb(t.bg, t.red, 0.45)), radius: 6.0,
+                pad: ui.Insets.xy(10.0, 8.0)
+            })
+            for idx in 0..stats.len() {
+                let st = stats[idx]
+                v.col_ix(idx, ui.Box { gap: 4.0, style: if st.weak { weak_st } else { row_st } }) { mut v =>
+                    v.row("wk-top", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                        bold_text(mut v, st.tag, t.ink, 13.5)
+                        if st.weak {
+                            pill(mut v, "flag", "WEAK", t.contrast, t.red, t.red, 10.0, true)
+                        }
+                        v.spacer("wkt-sp", .Fill, .Hug)
+                        mono(mut v, "${st.clean_pct}% clean (${st.clean_first}/${st.first_tries})",
+                            if st.weak { t.red } else if st.clean_pct >= 60 { t.green } else { t.amber }, 12.0)
+                    }
+                    mono(mut v, "${st.attempts} attempts · ${st.avg_minutes}m avg · ${st.hint_pct}% hint · ${st.solution_pct}% sol · ${st.missed_redos} missed redos", t.dim, 11.5)
+                }
+            }
+        }
+    }
     v.col("cf-card", ui.Box { gap: 8.0, style: card_st }) { mut v =>
         bold_text(mut v, "Codeforces rating", t.ink, 15.0)
         if s.lib.ratings.is_empty() {
@@ -724,6 +767,28 @@ fn activity(s: State, mut v: ui.View<Msg>) {
 fn queue(s: State, mut v: ui.View<Msg>, split_mode: bool) {
     let t = s.t
     if s.page == PAGE_COMPANIES { companies(s, mut v) }
+    if s.page == PAGE_TOPICS {
+        let stats = weak_topic_stats(s.lib)
+        let weak_names: Vec<str> = []
+        for st in stats {
+            if st.weak { weak_names.push("${st.tag} (${st.clean_pct}%)") }
+        }
+        if !weak_names.is_empty() {
+            let banner = v.style(ui.Style {
+                bg: .Some(ui.Color.mix_srgb(t.bg, t.red, 0.10)), border_w: 1.0,
+                border: .Some(ui.Color.mix_srgb(t.bg, t.red, 0.45)), radius: 8.0,
+                pad: ui.Insets.all(11.0)
+            })
+            v.row("weak-topics-banner", ui.Box { gap: 10.0, align: .Center, style: banner }) { mut v =>
+                v.col("wtb-txt", ui.Box { gap: 3.0 }) { mut v =>
+                    bold_text(mut v, "Flagged weak topics (<60% clean, >=3 attempts)", t.red, 13.5)
+                    mono(mut v, std.text.join(weak_names, " · "), t.ink, 12.0)
+                }
+                v.spacer("wtb-sp", .Fill, .Hug)
+                button(mut v, t, "open-weak", "Diagnostics", false, .Page(PAGE_ACTIVITY))
+            }
+        }
+    }
     if s.page == PAGE_TODAY {
         let week = roadmap_week(s.day, s.start)
         let revision = is_consolidation_week(week, s.consolidation)

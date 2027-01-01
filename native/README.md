@@ -77,7 +77,7 @@ native/dsaos cf tourist
 
 On a problem, **LeetCode** opens the problem URL and starts a live problem timer (elapsed `MM:SS`, a **Take a hint now** nudge at 45 minutes, and automatic minutes prefill in the attempt form). **Log solve** (or `Ctrl+Enter` while it is unsolved) opens the attempt form. Toggle **Hint used** and **Read solution**, enter minutes and a short pattern, then `Ctrl+Enter` to save. **Undo solve** still clears the solve. An attempt that used a hint or the solution schedules a redo in 3 days, then 7, then 21 after each clean redo. A missed redo resets to 3 days. Due redos appear on Today and Review. Topic review still uses SM-2.
 
-On a topic, **Done-when check** picks two unsolved Medium problems whose topic tag matches, starts a 25-minute timer, and records pass or fail. Pass marks the topic Done.
+On a topic, **Done-when check** picks two unsolved Medium problems whose topic tag matches, starts a 25-minute timer, and records pass or fail. Pass marks the topic Done. **Activity** includes a **Weak-topic panel** showing attempts, clean first-try rate, average minutes, hint/solution rates, and missed redos per week/topic tag; topics below 60% clean with at least 3 attempts are flagged on Activity and Topics.
 
 ## Feature parity
 
@@ -87,9 +87,9 @@ On a topic, **Done-when check** picks two unsolved Medium problems whose topic t
 | Practice | Search, difficulty and status filters, stars, notes, problem timer with 45m hint nudge, attempt log, solve and undo | LeetCode sync, editing and deletion |
 | Companies | CSV merge, target selection, per-company progress, ranked practice | Time windows, snapshot dates, list replacement and removal |
 | Review | Due queue, redo ladder, four recall grades, spaced scheduling | Full rating controls and weekly history |
-| Topics and tech stack | Create, cycle stages, write notes, 25-minute done-when check | Drag-and-drop board, explicit problem links, projects and attachments |
+| Topics and tech stack | Create, cycle stages, write notes, 25-minute done-when check, weak-topic alert banner | Drag-and-drop board, explicit problem links, projects and attachments |
 | Library | Starter links, add links, search and star | Full catalog, fuzzy search and view preferences |
-| Activity | Solve streak, 12-week heatmap, Codeforces rating history vs checkpoints | Year view and weekly breakdown |
+| Activity | Solve streak, 12-week heatmap, weak-topic diagnostics panel (<60% clean flagged), Codeforces rating history vs checkpoints | Year view and weekly breakdown |
 | Data | Dedicated local SQLite file with additive migrations and automatic daily backups (newest 14 kept) | Safe migration of existing web data |
 
 Use the [web app](../README.md#getting-started-web) for features still in progress. Changes in one workspace do not appear in the other.

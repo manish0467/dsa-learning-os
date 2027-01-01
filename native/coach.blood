@@ -1,0 +1,175 @@
+namespace dsaos
+
+pub struct TopicStat {
+    tag: str
+    attempts: u64
+    first_tries: u64
+    clean_first: u64
+    clean_pct: u64
+    avg_minutes: u64
+    hint_pct: u64
+    solution_pct: u64
+    missed_redos: u64
+    weak: bool
+}
+
+pub fn primary_topic_tag(topic: str) -> str {
+    let parts = topic.split(";")
+    if parts.is_empty() { return "General" }
+    let first = parts[0].trim()
+    if first == "" { "General" } else { move first }
+}
+
+fn compare_topic_stat(a: TopicStat, b: TopicStat) -> Ordering {
+    if a.weak != b.weak { return if a.weak { .Less } else { .Greater } }
+    if a.clean_pct != b.clean_pct { return if a.clean_pct < b.clean_pct { .Less } else { .Greater } }
+    if a.attempts != b.attempts { return if a.attempts > b.attempts { .Less } else { .Greater } }
+    if a.tag == b.tag { return .Equal }
+    if a.tag < b.tag { .Less } else { .Greater }
+}
+
+pub fn weak_topic_stats(lib: Library) -> Vec<TopicStat> {
+    let card_tag: Map<i64, str> = Map.new()
+    for c in lib.cards {
+        card_tag.insert(c.id, primary_topic_tag(c.topic))
+    }
+
+    let first_id: Map<i64, i64> = Map.new()
+    let first_clean: Map<i64, bool> = Map.new()
+    let attempts_map: Map<str, u64> = Map.new()
+    let timed_map: Map<str, u64> = Map.new()
+    let mins_map: Map<str, u64> = Map.new()
+    let hint_map: Map<str, u64> = Map.new()
+    let sol_map: Map<str, u64> = Map.new()
+    let missed_map: Map<str, u64> = Map.new()
+    let tags_seen: Set<str> = Set.new()
+    let tags: Vec<str> = []
+
+    for a in lib.attempts {
+        let tag = card_tag.get(a.card) ?? "General"
+        if !tags_seen.contains(tag) {
+            tags_seen.insert(tag.clone())
+            tags.push(tag.clone())
+        }
+        attempts_map.insert(tag.clone(), (attempts_map.get(tag) ?? 0) + 1)
+        if a.minutes > 0 {
+            timed_map.insert(tag.clone(), (timed_map.get(tag) ?? 0) + 1)
+            mins_map.insert(tag.clone(), (mins_map.get(tag) ?? 0) + a.minutes.to_u64())
+        }
+        if a.hint > 0 {
+            hint_map.insert(tag.clone(), (hint_map.get(tag) ?? 0) + 1)
+        }
+        if a.solution > 0 {
+            sol_map.insert(tag.clone(), (sol_map.get(tag) ?? 0) + 1)
+        }
+        if a.kind == "redo" && (a.hint > 0 || a.solution > 0) {
+            missed_map.insert(tag.clone(), (missed_map.get(tag) ?? 0) + 1)
+        }
+        let prev_id = first_id.get(a.card) ?? (a.id + 1)
+        if !first_id.contains(a.card) || a.id < prev_id {
+            first_id.insert(a.card, a.id)
+            first_clean.insert(a.card, a.hint == 0 && a.solution == 0)
+        }
+    }
+
+    let first_tries_map: Map<str, u64> = Map.new()
+    let clean_first_map: Map<str, u64> = Map.new()
+    for cid in first_id.keys_view() {
+        let tag = card_tag.get(cid) ?? "General"
+        first_tries_map.insert(tag.clone(), (first_tries_map.get(tag) ?? 0) + 1)
+        if first_clean.get(cid) ?? false {
+            clean_first_map.insert(tag.clone(), (clean_first_map.get(tag) ?? 0) + 1)
+        }
+    }
+
+    let out: Vec<TopicStat> = []
+    for tag in tags {
+        let att = attempts_map.get(tag) ?? 0
+        let ft = first_tries_map.get(tag) ?? 0
+        let cf = clean_first_map.get(tag) ?? 0
+        let timed = timed_map.get(tag) ?? 0
+        let mins = mins_map.get(tag) ?? 0
+        let hints = hint_map.get(tag) ?? 0
+        let sols = sol_map.get(tag) ?? 0
+        let missed = missed_map.get(tag) ?? 0
+        let clean_pct = if ft == 0 { 0 } else { (cf * 100) / ft }
+        let avg_mins = if timed == 0 { 0 } else { (mins + timed / 2) / timed }
+        let hint_pct = if att == 0 { 0 } else { (hints * 100) / att }
+        let sol_pct = if att == 0 { 0 } else { (sols * 100) / att }
+        let weak = att >= 3 && ft > 0 && cf * 100 < ft * 60
+        out.push(TopicStat {
+            tag: tag.clone()
+            attempts: att
+            first_tries: ft
+            clean_first: cf
+            clean_pct
+            avg_minutes: avg_mins
+            hint_pct
+            solution_pct: sol_pct
+            missed_redos: missed
+            weak
+        })
+    }
+    out.sort_by(compare_topic_stat)
+    move out
+}
+
+test "weak-topic stats compute rates, missed redos, and 60% / 3-attempt flag" {
+    assert primary_topic_tag("W06 Arrays & Hashing; Blind75; NC150") == "W06 Arrays & Hashing"
+    assert primary_topic_tag("Hash Map") == "Hash Map"
+    assert primary_topic_tag("   ") == "General"
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        // Weak topic: 3 attempts (1 clean, 1 hint, 1 solution) -> 33% clean -> weak = true
+        let dp1 = add("Problem", "DP 1", "dp-1", "W18 DP; NC150", "Medium")?
+        let dp2 = add("Problem", "DP 2", "dp-2", "W18 DP; Blind75", "Medium")?
+        let dp3 = add("Problem", "DP 3", "dp-3", "W18 DP", "Hard")?
+        record_attempt(dp1, 100, 20, 0, 0, "1d dp", "solve")?
+        record_attempt(dp2, 101, 40, 1, 0, "knapsack", "solve")?
+        record_attempt(dp3, 102, 30, 0, 1, "interval", "solve")?
+        // Missed redo on dp2:
+        fail_redo(dp2, 104)?
+
+        // Strong topic: 3 attempts (2 clean, 1 hint) -> 66% clean -> weak = false
+        let arr1 = add("Problem", "Arr 1", "arr-1", "W06 Arrays", "Easy")?
+        let arr2 = add("Problem", "Arr 2", "arr-2", "W06 Arrays", "Easy")?
+        let arr3 = add("Problem", "Arr 3", "arr-3", "W06 Arrays", "Medium")?
+        record_attempt(arr1, 100, 10, 0, 0, "map", "solve")?
+        record_attempt(arr2, 101, 20, 0, 0, "set", "solve")?
+        record_attempt(arr3, 102, 30, 1, 0, "prefix", "solve")?
+
+        // Too few attempts: 2 attempts, 0% clean -> weak = false (< 3 attempts)
+        let gr1 = add("Problem", "Graph 1", "gr-1", "W20 Graphs", "Medium")?
+        let gr2 = add("Problem", "Graph 2", "gr-2", "W20 Graphs", "Medium")?
+        record_attempt(gr1, 100, 35, 1, 0, "bfs", "solve")?
+        record_attempt(gr2, 101, 45, 0, 1, "dfs", "solve")?
+
+        let stats = weak_topic_stats(load()?)
+        assert stats.len() == 3
+        // Weak topic sorted first:
+        assert stats[0].tag == "W18 DP"
+        assert stats[0].weak
+        assert stats[0].attempts == 4
+        assert stats[0].first_tries == 3
+        assert stats[0].clean_first == 1
+        assert stats[0].clean_pct == 33
+        assert stats[0].avg_minutes == 30
+        assert stats[0].hint_pct == 50
+        assert stats[0].solution_pct == 25
+        assert stats[0].missed_redos == 1
+
+        // Next: W20 Graphs (0% clean, not weak because only 2 attempts)
+        assert stats[1].tag == "W20 Graphs"
+        assert !stats[1].weak
+        assert stats[1].clean_pct == 0
+        assert stats[1].avg_minutes == 40
+
+        // Next: W06 Arrays (66% clean, not weak)
+        assert stats[2].tag == "W06 Arrays"
+        assert !stats[2].weak
+        assert stats[2].clean_pct == 66
+        assert stats[2].avg_minutes == 20
+        assert stats[2].hint_pct == 33
+        assert stats[2].solution_pct == 0
+    }
+}
