@@ -273,6 +273,26 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
                 s.status = "Mock attempt recorded."
             }
         }
+        .OpenWeekly => {
+            s.screen = "weekly"
+            return
+        }
+        .ExportWeekly => {
+            let rev = build_weekly_review(s.lib, s.day, s.start)
+            let md = format_weekly_markdown(rev)
+            let copied = copy_clipboard(md)
+            let home = std.os.env("HOME") ?? ""
+            let saved: Option<str> = if home.starts_with("/") { try export_weekly_file(home, rev) } else { .None }
+            match saved {
+                .Some(path) => {
+                    s.status = if copied { "Copied Markdown & saved to $path" } else { "Saved Markdown to $path" }
+                }
+                .None => {
+                    s.status = if copied { "Copied weekly review Markdown to clipboard." } else { "Could not export weekly review." }
+                }
+            }
+            return
+        }
         .Pass => {
             save_check(s.lib.cards[s.check_topic].id, s.day, s.check_a, s.check_b, true)?
             s.screen = "list"

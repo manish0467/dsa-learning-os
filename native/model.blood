@@ -26,7 +26,8 @@ pub enum Msg {
     Commit, RedoOk(u64), RedoFail(u64), Check(u64), Pass, Fail, Tick, TimerTick(u64), StopTimer,
     ToggleExam, StartDrill, DrillFlip, DrillGrade(bool),
     StartMock, MockTick(u64), MockSlot(u64), MockCheck(u64), MockHint, MockSolution,
-    MockMinutes(str), MockPattern(str), MockRecord
+    MockMinutes(str), MockPattern(str), MockRecord,
+    OpenWeekly, ExportWeekly
 }
 
 pub struct Item {

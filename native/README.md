@@ -73,11 +73,14 @@ native/dsaos cf tourist
 | `Ctrl+E` | Toggle exam mode (Today shows due redos and topic reviews only) |
 | `Ctrl+D` | Open pattern drill flashcards |
 | `Ctrl+M` | Start a 45-minute mock interview (2 problems from Done topics) |
+| `Ctrl+K` | Open the weekly review screen (`Ctrl+S` exports Markdown) |
 | `Ctrl+R` | Reload local data and colors |
 | `F1` | Show shortcuts and pages |
 | `Ctrl+Q`, `Ctrl+W` | Quit |
 
 On a problem, **LeetCode** opens the problem URL and starts a live problem timer (elapsed `MM:SS`, a **Take a hint now** nudge at 45 minutes, and automatic minutes prefill in the attempt form). **Log solve** (or `Ctrl+Enter` while it is unsolved) opens the attempt form. Toggle **Hint used** and **Read solution**, enter minutes and a short pattern, then `Ctrl+Enter` to save. **Undo solve** still clears the solve. An attempt that used a hint or the solution schedules a redo in 3 days, then 7, then 21 after each clean redo. A missed redo resets to 3 days. Due redos appear on Today and Review. Topic review still uses SM-2.
+
+On **Today** or **Activity** (or via `Ctrl+K`), **Weekly review** summarizes this week's solves, attempts, missed redos, topic progress, and next week's Roadmap v4 list. Press `Ctrl+S` (or `Ctrl+Enter`) on the weekly review screen to export it as Markdown to `~/Documents/dsaos/` and copy it to the Wayland clipboard via `wl-copy`.
 
 On **Review** (or via `Ctrl+D`), **Pattern drill** builds flashcards from problems with attempt pattern notes: recall the pattern from the title and difficulty, press `Space` or `Ctrl+Enter` to flip, then grade **Again** (`1`/`a`, tomorrow) or **Good** (`2`/`g`/`Ctrl+Enter`, +1d / +3d / +7d / 2x).
 
@@ -93,7 +96,7 @@ On a topic, **Done-when check** picks two unsolved Medium problems whose topic t
 | Review | Due queue, redo ladder, four recall grades, spaced scheduling, pattern drill flashcards (`Ctrl+D`) | Full rating controls and weekly history |
 | Topics and tech stack | Create, cycle stages, write notes, 25-minute done-when check, 45-minute mock interview (`Ctrl+M`), weak-topic alert banner | Drag-and-drop board, explicit problem links, projects and attachments |
 | Library | Starter links, add links, search and star | Full catalog, fuzzy search and view preferences |
-| Activity | Solve streak, 12-week heatmap, weak-topic diagnostics panel (<60% clean flagged), Codeforces rating history vs checkpoints | Year view and weekly breakdown |
+| Activity | Solve streak, 12-week heatmap, weak-topic diagnostics panel (<60% clean flagged), weekly review (`Ctrl+K`) with Markdown export, Codeforces rating history vs checkpoints | Year view |
 | Data | Dedicated local SQLite file with additive migrations and automatic daily backups (newest 14 kept) | Safe migration of existing web data |
 
 Use the [web app](../README.md#getting-started-web) for features still in progress. Changes in one workspace do not appear in the other.

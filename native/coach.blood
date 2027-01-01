@@ -416,3 +416,199 @@ test "mock interview picks 2 from Done topics preferring unsolved then oldest so
         assert redo_due(after, g3, 133)
     }
 }
+
+pub struct WeeklyItem {
+    title: str
+    level: str
+    topic: str
+    solved: bool
+}
+
+pub struct WeeklyReview {
+    week: i64
+    next_week: i64
+    from_day: i64
+    to_day: i64
+    solves: u64
+    attempts: u64
+    clean_attempts: u64
+    missed_redos: u64
+    topics_done: u64
+    topics_revise: u64
+    topics_learning: u64
+    topics_not_started: u64
+    solved_titles: Vec<str>
+    next_roadmap: Vec<WeeklyItem>
+}
+
+pub fn build_weekly_review(lib: Library, day: i64, start: i64) -> WeeklyReview {
+    let week = roadmap_week(day, start)
+    let from_day = if day >= start { start + (week - 1) * 7 } else { day - 6 }
+    let to_day = day
+
+    let attempts: u64 = 0
+    let clean_attempts: u64 = 0
+    let missed_redos: u64 = 0
+    let solved_ids: Set<i64> = Set.new()
+
+    for a in lib.attempts {
+        if a.day < from_day || a.day > to_day { continue }
+        attempts += 1
+        if a.hint == 0 && a.solution == 0 { clean_attempts += 1 }
+        if a.kind == "redo" && (a.hint > 0 || a.solution > 0) { missed_redos += 1 }
+        if a.kind != "redo" { solved_ids.insert(a.card) }
+    }
+    for e in lib.events {
+        if e.grade == -1 && e.day >= from_day && e.day <= to_day {
+            solved_ids.insert(e.card)
+        }
+    }
+
+    let solved_titles: Vec<str> = []
+    let next_roadmap: Vec<WeeklyItem> = []
+    let topics_done: u64 = 0
+    let topics_revise: u64 = 0
+    let topics_learning: u64 = 0
+    let topics_not_started: u64 = 0
+
+    for c in lib.cards {
+        if c.kind == "Problem" {
+            if solved_ids.contains(c.id) {
+                solved_titles.push(c.title.clone())
+            }
+            if on_roadmap(lib, c.id) && week_tag(c.topic) == week + 1 {
+                next_roadmap.push(WeeklyItem {
+                    title: c.title.clone()
+                    level: c.level.clone()
+                    topic: c.topic.clone()
+                    solved: c.solved > 0
+                })
+            }
+        } else if c.kind == "Topic" {
+            let st = c.stage % 4
+            if st == 3 { topics_done += 1 }
+            else if st == 2 { topics_revise += 1 }
+            else if st == 1 { topics_learning += 1 }
+            else { topics_not_started += 1 }
+        }
+    }
+
+    let solves = solved_titles.len()
+    WeeklyReview {
+        week
+        next_week: week + 1
+        from_day
+        to_day
+        solves
+        attempts
+        clean_attempts
+        missed_redos
+        topics_done
+        topics_revise
+        topics_learning
+        topics_not_started
+        solved_titles: move solved_titles
+        next_roadmap: move next_roadmap
+    }
+}
+
+pub fn format_weekly_markdown(rev: WeeklyReview) -> str {
+    let lines: Vec<str> = []
+    lines.push("# DSAOS Weekly Review — Week ${rev.week} (${format_ymd(rev.from_day)} to ${format_ymd(rev.to_day)})")
+    lines.push("")
+    lines.push("## Summary")
+    lines.push("- Solves this week: ${rev.solves}")
+    lines.push("- Attempts logged: ${rev.attempts} (${rev.clean_attempts} clean)")
+    lines.push("- Missed redos: ${rev.missed_redos}")
+    lines.push("")
+    lines.push("## Topic Progress")
+    lines.push("- Done: ${rev.topics_done} | Revise: ${rev.topics_revise} | Learning: ${rev.topics_learning} | Not started: ${rev.topics_not_started}")
+    lines.push("")
+    lines.push("## Solved This Week")
+    if rev.solved_titles.is_empty() {
+        lines.push("- None yet")
+    } else {
+        for title in rev.solved_titles {
+            lines.push("- $title")
+        }
+    }
+    lines.push("")
+    lines.push("## Next Week (Week ${rev.next_week}) Roadmap")
+    if rev.next_roadmap.is_empty() {
+        lines.push("- No Roadmap v4 problems tagged for Week ${rev.next_week}")
+    } else {
+        for item in rev.next_roadmap {
+            let box = if item.solved { "x" } else { " " }
+            let lvl = if item.level != "" { " (${item.level})" } else { "" }
+            lines.push("- [$box] ${item.title}$lvl — ${item.topic}")
+        }
+    }
+    lines.push("")
+    std.text.join(lines, "\n")
+}
+
+pub fn export_weekly_file(home: str, rev: WeeklyReview) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = "$home/Documents/dsaos"
+    std.sys.Fs.make_dir_all(dir)?
+    let path = "$dir/weekly-review-w${rev.week}-${format_yyyymmdd(rev.to_day)}.md"
+    let md = format_weekly_markdown(rev)
+    std.sys.write_text(path, md)?
+    move path
+}
+
+pub fn copy_clipboard(text: str) -> bool needs { std.sys.Env, std.sys.Process } {
+    if (std.os.env("WAYLAND_DISPLAY") ?? "") == "" { return false }
+    let cmd = std.sys.command("wl-copy")
+    cmd.stdout = .Null
+    cmd.stderr = .Null
+    std.sys.timeout(mut cmd, 2000000000)
+    std.sys.arg(mut cmd, "--")
+    std.sys.arg(mut cmd, text)
+    let res: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    res.is_some()
+}
+
+test "weekly review summarizes solves, attempts, missed redos, topics, next week, and exports Markdown" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        setup()?
+        let p1 = add("Problem", "Two Sum", "two-sum", "W01 Arrays", "Easy")?
+        let p2 = add("Problem", "Group Anagrams", "group-anagrams", "W02 Arrays", "Medium")?
+        let t1 = add("Topic", "Arrays", "arrays", "", "")?
+        let t2 = add("Topic", "Graphs", "graphs", "", "")?
+        let _ = sql"UPDATE cards SET stage=3 WHERE id=$t1".exec()?
+        let _ = sql"UPDATE cards SET stage=1 WHERE id=$t2".exec()?
+        let _ = sql"INSERT INTO targets(company,active) VALUES($ROADMAP,1)".exec()?
+        let _ = sql"INSERT INTO entries(card,company,frequency) VALUES($p1,$ROADMAP,90.0)".exec()?
+        let _ = sql"INSERT INTO entries(card,company,frequency) VALUES($p2,$ROADMAP,80.0)".exec()?
+        let start = DEFAULT_START
+        let day = start + 3
+        let init = load()?
+        apply_attempt(init.cards[0], day, 20, true, false, "hash map", false)?
+        fail_redo(p1, day)?
+
+        let rev = build_weekly_review(load()?, day, start)
+        assert rev.week == 1
+        assert rev.next_week == 2
+        assert rev.solves == 1
+        assert rev.attempts == 2
+        assert rev.clean_attempts == 0
+        assert rev.missed_redos == 1
+        assert rev.topics_done == 1
+        assert rev.topics_learning == 1
+        assert rev.solved_titles.len() == 1 && rev.solved_titles[0] == "Two Sum"
+        assert rev.next_roadmap.len() == 1 && rev.next_roadmap[0].title == "Group Anagrams"
+
+        let md = format_weekly_markdown(rev)
+        assert md.contains("Week 1")
+        assert md.contains("Two Sum")
+        assert md.contains("Group Anagrams")
+        assert md.contains("Missed redos: 1")
+
+        let td = std.r#test.TempDir.with_prefix("dsaos-weekly-")?
+        defer { let _ = try td.close() }
+        let out_path = export_weekly_file(td.path(), rev)?
+        assert std.sys.Fs.exists(out_path)?
+        let saved = std.sys.Fs.read_text(out_path)?
+        assert saved == md
+    }
+}

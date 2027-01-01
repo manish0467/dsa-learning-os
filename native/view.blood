@@ -681,6 +681,9 @@ fn activity(s: State, mut v: ui.View<Msg>) {
             mono(mut v, "${streak(s.lib, s.day)} days", t.amber, 22.0)
         }
     }
+    v.row("act-actions", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        button(mut v, t, "open-weekly", "Weekly review  Ctrl+K", true, .OpenWeekly)
+    }
     v.col("heatmap-card", ui.Box { gap: 10.0, style: card_st }) { mut v =>
         bold_text(mut v, "Last 12 weeks", t.ink, 15.0)
         v.row("heatmap", ui.Box { gap: 5.0 }) { mut v =>
@@ -837,6 +840,7 @@ fn queue(s: State, mut v: ui.View<Msg>, split_mode: bool) {
                     pill(mut v, "exam-pill", "EXAM MODE", t.contrast, t.amber, t.amber, 10.5, true)
                 }
                 v.spacer("th-sp", .Fill, .Hug)
+                button(mut v, t, "weekly-btn", "Weekly review", false, .OpenWeekly)
                 button(mut v, t, "exam-toggle", if s.exam_mode { "Exam mode: On" } else { "Exam mode" }, s.exam_mode, .ToggleExam)
             }
             let desc = if s.exam_mode { "Exam mode active · Due redos and topic reviews only, no new problems." }
@@ -975,6 +979,7 @@ fn shortcuts(s: State, mut v: ui.View<Msg>) {
         mono(mut v, "Ctrl+E       Toggle exam mode (due redos & topic reviews only)", t.ink, 12.5)
         mono(mut v, "Ctrl+D       Open pattern drill flashcards", t.ink, 12.5)
         mono(mut v, "Ctrl+M       Start 45-min mock interview (2 problems from Done topics)", t.ink, 12.5)
+        mono(mut v, "Ctrl+K       Open weekly review (Ctrl+S exports Markdown)", t.ink, 12.5)
         mono(mut v, "Ctrl+F       Focus search", t.ink, 12.5)
         mono(mut v, "Ctrl+N       Add item or import CSV", t.ink, 12.5)
         mono(mut v, "Ctrl+Enter   Open first result, undo solve, submit form", t.ink, 12.5)
@@ -1186,6 +1191,84 @@ fn mock_screen(s: State, mut v: ui.View<Msg>) {
     }
 }
 
+fn weekly_screen(s: State, mut v: ui.View<Msg>) {
+    let t = s.t
+    let rev = build_weekly_review(s.lib, s.day, s.start)
+    let card_st = v.style(ui.Style {
+        bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 10.0,
+        pad: ui.Insets.all(14.0)
+    })
+    let row_st = v.style(ui.Style {
+        bg: .Some(t.bg), border_w: 1.0, border: .Some(t.border), radius: 6.0,
+        pad: ui.Insets.xy(10.0, 7.0)
+    })
+    v.row("wk-hdr", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+        v.col("wk-title", ui.Box { gap: 2.0 }) { mut v =>
+            bold_text(mut v, "Week ${rev.week} review", t.ink, 18.0)
+            mono(mut v, "${format_ymd(rev.from_day)} to ${format_ymd(rev.to_day)}", t.dim, 12.0)
+        }
+        v.spacer("wkh-sp", .Fill, .Hug)
+        button(mut v, t, "wk-export", "Export Markdown  (Ctrl+S)", true, .ExportWeekly)
+    }
+    v.row("wk-stats", ui.Box { gap: 10.0 }) { mut v =>
+        v.col("ws-slv", ui.Box { gap: 4.0, style: card_st }) { mut v =>
+            mono(mut v, "SOLVES", t.dim, 11.0)
+            mono(mut v, "${rev.solves}", t.green, 20.0)
+        }
+        v.col("ws-att", ui.Box { gap: 4.0, style: card_st }) { mut v =>
+            mono(mut v, "ATTEMPTS", t.dim, 11.0)
+            mono(mut v, "${rev.attempts} (${rev.clean_attempts} clean)", t.accent, 20.0)
+        }
+        v.col("ws-miss", ui.Box { gap: 4.0, style: card_st }) { mut v =>
+            mono(mut v, "MISSED REDOS", t.dim, 11.0)
+            mono(mut v, "${rev.missed_redos}", if rev.missed_redos > 0 { t.red } else { t.green }, 20.0)
+        }
+    }
+    v.col("wk-topics", ui.Box { gap: 7.0, style: card_st }) { mut v =>
+        bold_text(mut v, "Topic progress", t.ink, 15.0)
+        v.row("wkt-pills", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            pill(mut v, "tp-done", "Done: ${rev.topics_done}", t.green,
+                ui.Color.mix_srgb(t.bg, t.green, 0.14), ui.Color.mix_srgb(t.bg, t.green, 0.36), 11.5, true)
+            pill(mut v, "tp-rev", "Revise: ${rev.topics_revise}", t.amber,
+                ui.Color.mix_srgb(t.bg, t.amber, 0.14), ui.Color.mix_srgb(t.bg, t.amber, 0.36), 11.5, true)
+            pill(mut v, "tp-lrn", "Learning: ${rev.topics_learning}", t.blue,
+                ui.Color.mix_srgb(t.bg, t.blue, 0.14), ui.Color.mix_srgb(t.bg, t.blue, 0.36), 11.5, true)
+            pill(mut v, "tp-ns", "Not started: ${rev.topics_not_started}", t.dim, t.bg, t.border, 11.5, true)
+        }
+    }
+    v.col("wk-solved", ui.Box { gap: 7.0, style: card_st }) { mut v =>
+        bold_text(mut v, "Solved this week", t.ink, 15.0)
+        if rev.solved_titles.is_empty() {
+            text(mut v, "No solves logged yet this week.", t.dim, 13.0)
+        } else {
+            for idx in 0..rev.solved_titles.len() {
+                v.row_ix(idx, ui.Box { style: row_st }) { mut v =>
+                    text(mut v, rev.solved_titles[idx], t.ink, 13.0)
+                }
+            }
+        }
+    }
+    v.col("wk-next", ui.Box { gap: 7.0, style: card_st }) { mut v =>
+        bold_text(mut v, "Next week (Week ${rev.next_week}) roadmap", t.ink, 15.0)
+        if rev.next_roadmap.is_empty() {
+            text(mut v, "No Roadmap v4 problems tagged for Week ${rev.next_week}.", t.dim, 13.0)
+        } else {
+            for idx in 0..rev.next_roadmap.len() {
+                let item = rev.next_roadmap[idx]
+                v.row_ix(idx, ui.Box { gap: 8.0, align: .Center, style: row_st }) { mut v =>
+                    mono(mut v, if item.solved { "[x]" } else { "[ ]" }, if item.solved { t.green } else { t.dim }, 12.0)
+                    text(mut v, item.title, if item.solved { t.green } else { t.ink }, 13.0)
+                    v.spacer("wn-sp", .Fill, .Hug)
+                    if item.level != "" {
+                        let lc = level_color(item.level, t)
+                        pill(mut v, "wn-lvl", item.level, lc, ui.Color.mix_srgb(t.bg, lc, 0.14), ui.Color.mix_srgb(t.bg, lc, 0.36), 11.0, false)
+                    }
+                }
+            }
+        }
+    }
+}
+
 // ─── Main Column (Shared across all 3 Layouts) ──────────────────────────────
 
 fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cockpit_mode: bool) {
@@ -1199,7 +1282,7 @@ fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cock
         v.row("heading", ui.Box { align: .Center, gap: 9.0 }) { mut v =>
             if !list { button(mut v, t, "back", "Back", false, .Back) }
             else if !full && !cockpit_mode { button(mut v, t, "menu", "Menu", false, .Help) }
-            bold_text(mut v, if s.screen == "help" { "Shortcuts" } else if s.screen == "drill" { "Pattern drill" } else if s.screen == "mock" { "Mock interview" } else { PAGES[s.page] }, t.ink, 22.0)
+            bold_text(mut v, if s.screen == "help" { "Shortcuts" } else if s.screen == "drill" { "Pattern drill" } else if s.screen == "mock" { "Mock interview" } else if s.screen == "weekly" { "Weekly review" } else { PAGES[s.page] }, t.ink, 22.0)
             if list && (s.page == PAGE_PRACTICE || s.page == PAGE_COMPANIES) {
                 pill(mut v, "meta", "Problems: ${s.rows.len()} · Unsolved first", t.dim, t.panel, t.border, 11.5, true)
             }
@@ -1249,6 +1332,7 @@ fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cock
                 else if s.screen == "check" { check_screen(s, mut v) }
                 else if s.screen == "drill" { drill_screen(s, mut v) }
                 else if s.screen == "mock" { mock_screen(s, mut v) }
+                else if s.screen == "weekly" { weekly_screen(s, mut v) }
                 else if s.screen == "detail" { detail(s, mut v) }
                 else if s.page == PAGE_ACTIVITY { activity(s, mut v) }
                 else { queue(s, mut v, split_mode) }
@@ -1271,6 +1355,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'e' }, cmd, .ToggleExam)
     v.key(.Char { ch: 'd' }, cmd, .StartDrill)
     v.key(.Char { ch: 'm' }, cmd, .StartMock)
+    v.key(.Char { ch: 'k' }, cmd, .OpenWeekly)
     v.key(.F { n: 1 }, ui.Mods {}, .Help)
     v.key(.Escape, ui.Mods {}, .Back)
     for i in 0..PAGE_COUNT { v.key(.Char { ch: 49u32 + i.to_u32() }, cmd, .Page(i)) }
@@ -1289,6 +1374,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     if s.screen == "new" { v.key(.Enter, cmd, .Create) }
     if s.screen == "attempt" { v.key(.Enter, cmd, .Commit) }
     if s.screen == "mock" { v.key(.Enter, cmd, .MockRecord) }
+    if s.screen == "weekly" {
+        v.key(.Char { ch: 's' }, cmd, .ExportWeekly)
+        v.key(.Enter, cmd, .ExportWeekly)
+    }
     if s.screen == "drill" && s.drill_pos < s.drill_queue.len() {
         if !s.drill_flipped {
             v.key(.Char { ch: ' ' }, ui.Mods {}, .DrillFlip)
