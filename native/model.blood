@@ -37,7 +37,8 @@ pub enum Msg {
     SketchDown(f64, f64), SketchMove(f64, f64), SketchUp(f64, f64),
     SketchPlaceLabel, SketchUndo, SketchRedo, SketchClear,
     SketchExportSvg, SketchExportExcalidraw,
-    OpenPatternBook, PatternBookQuery(str), ExportPatternBook
+    OpenPatternBook, PatternBookQuery(str), ExportPatternBook,
+    ToggleFocus
 }
 
 pub struct Item {
@@ -127,6 +128,7 @@ pub struct State {
     sketch_redo: Vec<Vec<SketchItem>> = []
     sketch_dirty_erase: bool = false
     pattern_book_query: str = ""
+    focus_mode: bool = false
 }
 
 pub fn stage(c: Card) -> str {
@@ -292,6 +294,28 @@ pub fn load_prefs(mut s: State) needs { sql.Db } {
     s.consolidation = consolidation_weeks()
 }
 
+pub fn focus_target_index(s: State) -> Option<u64> {
+    if (s.screen == "detail" || s.screen == "sketch") &&
+        s.selected < s.lib.cards.len() && s.lib.cards[s.selected].kind == "Problem" {
+        return .Some(s.selected)
+    }
+    for r in s.rows {
+        if r.index < s.lib.cards.len() && s.lib.cards[r.index].kind == "Problem" {
+            return .Some(r.index)
+        }
+    }
+    if s.selected < s.lib.cards.len() && s.lib.cards[s.selected].kind == "Problem" {
+        return .Some(s.selected)
+    }
+    let fallback: Option<u64> = .None
+    for i in 0..s.lib.cards.len() {
+        if s.lib.cards[i].kind != "Problem" { continue }
+        if s.lib.cards[i].solved == 0 { return .Some(i) }
+        if fallback.is_none() { fallback = .Some(i) }
+    }
+    fallback
+}
+
 pub fn page(mut s: State, n: u64) {
     s.screen = "list"
     s.page = n % PAGE_COUNT
@@ -382,5 +406,31 @@ test "consolidation weeks show Revision week due items only on Today" {
         assert s.rows[2].title == "Math"
         // Ensure New W09 is not queued during revision week.
         for r in s.rows { assert r.title != "New W09" }
+    }
+}
+
+test "Today focus mode selects the current problem from Today queue or detail" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        let topic_id = add("Topic", "Arrays", "arrays", "", "")?
+        let p1 = add("Problem", "First Problem", "first-problem", "W01 Arrays", "Easy")?
+        let p2 = add("Problem", "Second Problem", "second-problem", "W01 Arrays", "Medium")?
+        let _ = sql"INSERT INTO targets(company,active) VALUES($ROADMAP,1)".exec()?
+        let _ = sql"INSERT INTO entries(card,company,frequency) VALUES($p2,$ROADMAP,100.0)".exec()?
+        let _ = sql"UPDATE cards SET stage=1, due=103 WHERE id=$topic_id".exec()?
+
+        let lib = load()?
+        let s = State { lib: move lib, t: Palette {}, day: 103, page: PAGE_TODAY, start: 103, daily: 1 }
+        refresh(mut s)
+        // On Today list, focus mode picks Today's queued problem (p2)
+        let .Some(idx_today) = focus_target_index(s) else { assert false; return }
+        assert s.lib.cards[idx_today].id == p2
+
+        // When inspecting a specific problem in detail, focus mode keeps that problem (p1)
+        let .Some(p1_idx) = card_index(s.lib, p1) else { assert false; return }
+        s.selected = p1_idx
+        s.screen = "detail"
+        let .Some(idx_detail) = focus_target_index(s) else { assert false; return }
+        assert s.lib.cards[idx_detail].id == p1
     }
 }

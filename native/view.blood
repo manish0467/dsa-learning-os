@@ -895,6 +895,7 @@ fn queue(s: State, mut v: ui.View<Msg>, split_mode: bool) {
                     pill(mut v, "exam-pill", "EXAM MODE", t.contrast, t.amber, t.amber, 10.5, true)
                 }
                 v.spacer("th-sp", .Fill, .Hug)
+                button(mut v, t, "focus-btn", "Focus  Ctrl+T", false, .ToggleFocus)
                 button(mut v, t, "weekly-btn", "Weekly review", false, .OpenWeekly)
                 button(mut v, t, "exam-toggle", if s.exam_mode { "Exam mode: On" } else { "Exam mode" }, s.exam_mode, .ToggleExam)
             }
@@ -1110,6 +1111,7 @@ fn shortcuts(s: State, mut v: ui.View<Msg>) {
         mono(mut v, "Ctrl+O       Log a contest & add unsolved problems to upsolve queue", t.ink, 12.5)
         mono(mut v, "Ctrl+B       Open problem sketch pad (Ctrl+Z undo, Ctrl+Y redo)", t.ink, 12.5)
         mono(mut v, "Ctrl+G       Open searchable pattern book (Ctrl+S exports Markdown)", t.ink, 12.5)
+        mono(mut v, "Ctrl+T       Toggle Today focus mode (problem + timer + sketch pad)", t.ink, 12.5)
         mono(mut v, "Ctrl+F       Focus search", t.ink, 12.5)
         mono(mut v, "Ctrl+N       Add item or import CSV", t.ink, 12.5)
         mono(mut v, "Ctrl+Enter   Open first result, undo solve, submit form", t.ink, 12.5)
@@ -1636,6 +1638,70 @@ fn sketch_screen(s: State, mut v: ui.View<Msg>) {
     sketch_pad_widget(s, mut v, avail, h)
 }
 
+fn focus_screen(s: State, mut v: ui.View<Msg>) {
+    let t = s.t
+    let card_st = v.style(ui.Style {
+        bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 10.0,
+        pad: ui.Insets.all(14.0)
+    })
+    let idle_timer_st = v.style(ui.Style {
+        bg: .Some(t.panel), border_w: 1.0, border: .Some(t.border), radius: 8.0,
+        pad: ui.Insets.xy(12.0, 8.0)
+    })
+    v.scroll("focus-scroll", ui.Box { h: .Fill }) { mut v =>
+        v.col("focus-body", ui.Box { gap: 12.0, pad: ui.Insets.all(18.0) }) { mut v =>
+            if s.selected >= s.lib.cards.len() || s.lib.cards[s.selected].kind != "Problem" {
+                v.row("focus-empty", ui.Box { gap: 10.0, align: .Center, style: card_st }) { mut v =>
+                    text(mut v, "No problem selected for focus mode.", t.dim, 14.0)
+                    v.spacer("fe-sp", .Fill, .Hug)
+                    button(mut v, t, "fe-exit", "Exit focus  (Ctrl+T)", true, .ToggleFocus)
+                }
+                return
+            }
+            let i = s.selected
+            let c = s.lib.cards[i]
+            v.col("focus-problem", ui.Box { gap: 7.0, style: card_st }) { mut v =>
+                v.row("fp-top", ui.Box { gap: 9.0, align: .Center }) { mut v =>
+                    pill(mut v, "fp-badge", "FOCUS MODE", t.contrast, t.accent, t.accent, 10.5, true)
+                    if c.level != "" {
+                        let lc = level_color(c.level, t)
+                        pill(mut v, "fp-lvl", c.level, lc, ui.Color.mix_srgb(t.bg, lc, 0.16), ui.Color.mix_srgb(t.bg, lc, 0.38), 11.0, false)
+                    }
+                    if solved_on_lc_only(s.lib, c) {
+                        pill(mut v, "fp-lco", "solved on LC, no attempt logged", t.amber,
+                            ui.Color.mix_srgb(t.bg, t.amber, 0.16), ui.Color.mix_srgb(t.bg, t.amber, 0.42), 11.0, false)
+                    } else if c.solved > 0 {
+                        pill(mut v, "fp-slv", "Solved", t.green, ui.Color.mix_srgb(t.bg, t.green, 0.15), ui.Color.mix_srgb(t.bg, t.green, 0.35), 11.0, false)
+                    }
+                    v.spacer("fp-sp", .Fill, .Hug)
+                    button(mut v, t, "fp-lc", "LeetCode", false, .Visit(i))
+                    action(s.lib, c, i, t, true, mut v)
+                    button(mut v, t, "fp-exit", "Exit  Ctrl+T", false, .ToggleFocus)
+                }
+                bold_text(mut v, c.title, t.ink, 21.0)
+                if c.topic != "" { mono(mut v, c.topic, t.dim, 12.0) }
+            }
+            if s.timer_card == c.id {
+                problem_timer_bar(s, mut v, false)
+            } else {
+                v.row("focus-timer-idle", ui.Box { gap: 10.0, align: .Center, style: idle_timer_st }) { mut v =>
+                    mono(mut v, "TIMER 00:00", t.dim, 12.5)
+                    text(mut v, "Open LeetCode to start the 45-minute problem timer.", t.dim, 12.5)
+                    v.spacer("fti-sp", .Fill, .Hug)
+                    button(mut v, t, "fti-start", "Start & open LeetCode", false, .Visit(i))
+                }
+            }
+            if s.status != "" {
+                pill(mut v, "focus-status", s.status, t.accent,
+                    ui.Color.mix_srgb(t.bg, t.accent, 0.14), ui.Color.mix_srgb(t.bg, t.accent, 0.42), 12.0, false)
+            }
+            let avail = std.num.max(520.0f32, std.num.min(SKETCH_W.to_f32(), v.width() - 68.0))
+            let h = avail * (SKETCH_H.to_f32() / SKETCH_W.to_f32())
+            sketch_pad_widget(s, mut v, avail, h)
+        }
+    }
+}
+
 fn pattern_book_screen(s: State, mut v: ui.View<Msg>) {
     let t = s.t
     let spec = field(mut v, t)
@@ -1800,8 +1866,23 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'o' }, cmd, .OpenContest)
     v.key(.Char { ch: 'b' }, cmd, .OpenSketch(s.selected))
     v.key(.Char { ch: 'g' }, cmd, .OpenPatternBook)
+    v.key(.Char { ch: 't' }, cmd, .ToggleFocus)
     v.key(.F { n: 1 }, ui.Mods {}, .Help)
     v.key(.Escape, ui.Mods {}, .Back)
+    if s.focus_mode {
+        v.key(.Char { ch: 'z' }, cmd, .SketchUndo)
+        v.key(.Char { ch: 'y' }, cmd, .SketchRedo)
+        if s.selected < s.lib.cards.len() && s.lib.cards[s.selected].kind == "Problem" {
+            let cur = s.lib.cards[s.selected]
+            if cur.solved == 0 || solved_on_lc_only(s.lib, cur) { v.key(.Enter, cmd, .Log(s.selected)) }
+            else { v.key(.Enter, cmd, .Solve(s.selected)) }
+        }
+        let bg = surface(mut v, t.bg)
+        v.col("root", ui.Box { style: bg, h: .Fill }) { mut v =>
+            focus_screen(s, mut v)
+        }
+        return
+    }
     for i in 0..PAGE_COUNT { v.key(.Char { ch: 49u32 + i.to_u32() }, cmd, .Page(i)) }
     if list && s.page != PAGE_ACTIVITY {
         v.key(.Char { ch: 'f' }, cmd, .Find)

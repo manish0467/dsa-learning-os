@@ -47,7 +47,7 @@ Imports merge by LeetCode slug and keep the highest frequency for each company a
 
 The workspace migrates in place. New tables (`attempts`, `redos`, `checks`, `cf_ratings`, `cf_solved`, `cf_problems`, `contests`, `upsolves`, `sketches`, `lc_solved`, `prefs_text`, `pattern_drills`), safe additive columns (`attempts.mock`, `attempts.time_complexity`, `attempts.space_complexity`), and default prefs (`start_day` = 2027-03-01, `daily_new` = 1, `exam_mode` = 0, `cf_problems_day` = 0, `lc_total_solved` = 0, `consolidation_weeks` = `9,17,25,33,44`) are added without rewriting existing cards, targets, entries, events or prefs.
 
-Roadmap week comes from `start_day`. Before that date the app stays on week 1 and shows a **starts Mar 1** note. A problem belongs to week `N` when its `topic` starts with `W` plus that number, for example `W03 Arrays & Hashing; Blind75; NC150; CF`. Today lists due redos, then pending contest upsolves, then unsolved Roadmap v4 problems for the current week, capped by `daily_new`. Weeks listed in `consolidation_weeks` (default `9,17,25,33,44`) show a **Revision week** banner and queue due items only, with no new problems. Press `Ctrl+E` (or click **Exam mode** on Today) to switch Today to due redos and due topic reviews only, hiding new problems.
+Roadmap week comes from `start_day`. Before that date the app stays on week 1 and shows a **starts Mar 1** note. A problem belongs to week `N` when its `topic` starts with `W` plus that number, for example `W03 Arrays & Hashing; Blind75; NC150; CF`. Today lists due redos, then pending contest upsolves, then unsolved Roadmap v4 problems for the current week, capped by `daily_new`. Weeks listed in `consolidation_weeks` (default `9,17,25,33,44`) show a **Revision week** banner and queue due items only, with no new problems. Press `Ctrl+E` (or click **Exam mode** on Today) to switch Today to due redos and due topic reviews only, hiding new problems. Press `Ctrl+T` (or **Focus** on Today) to toggle distraction-free focus mode showing only the current problem, the timer, and the sketch pad.
 
 Headless commands (reload an already open window after importing):
 
@@ -81,6 +81,7 @@ native/dsaos export [path.json]
 | `Ctrl+O` | Log a contest (LeetCode / Codeforces / CodeChef) and queue unsolved problems for upsolve |
 | `Ctrl+B` | Open the problem sketch pad (`Ctrl+Z` undo, `Ctrl+Y` redo) |
 | `Ctrl+G` | Open the searchable pattern book (`Ctrl+S` exports Markdown) |
+| `Ctrl+T` | Toggle Today focus mode (hides sidebar; shows current problem, timer, and sketch pad) |
 | `Ctrl+R` | Reload local data and colors |
 | `F1` | Show shortcuts and pages |
 | `Ctrl+Q`, `Ctrl+W` | Quit |
@@ -99,7 +100,7 @@ On a topic, **Done-when check** picks two unsolved Medium problems whose topic t
 
 | Area | Native now | Remaining web features |
 | --- | --- | --- |
-| Today | Default page, roadmap week from the start date, due redos, contest upsolve queue, daily new-problem cap, revision-only consolidation weeks, exam mode (`Ctrl+E`) | Web dashboard widgets |
+| Today | Default page, roadmap week from the start date, due redos, contest upsolve queue, daily new-problem cap, revision-only consolidation weeks, exam mode (`Ctrl+E`), distraction-free focus mode (`Ctrl+T`) | Web dashboard widgets |
 | Practice | Search, difficulty and status filters, stars, notes, problem timer with 45m hint nudge, built-in sketch pad (`Ctrl+B`) with SVG/PNG/Excalidraw export, public LeetCode sync (`dsaos lc`), attempt log with optional time/space complexity, solve and undo | Editing and deletion |
 | Companies | CSV merge, target selection, per-company progress, ranked practice | Time windows, snapshot dates, list replacement and removal |
 | Review | Due queue, redo ladder, four recall grades, spaced scheduling, pattern drill flashcards (`Ctrl+D`), searchable pattern book (`Ctrl+G`) with Markdown export | Full rating controls and weekly history |
