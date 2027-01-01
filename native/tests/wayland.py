@@ -32,8 +32,24 @@ with tempfile.TemporaryDirectory() as temp:
             assert sway.poll() is None and time.monotonic() < deadline, "Sway startup failed"
             time.sleep(0.05)
         env["WAYLAND_DISPLAY"] = next(runtime.glob("wayland-?")).name
+        sock = next(runtime.glob("sway-ipc.*.sock"), None)
         app = subprocess.Popen([root / "dsaos"], env=env)
-        time.sleep(2)
+        win_deadline = time.monotonic() + 10
+        if sock is not None:
+            while time.monotonic() < win_deadline:
+                assert app.poll() is None, "Window closed during startup"
+                tree = subprocess.run(
+                    ["swaymsg", "-s", str(sock), "-t", "get_tree"],
+                    env=env, capture_output=True, text=True, timeout=5,
+                )
+                if '"DSAOS"' in tree.stdout:
+                    break
+                time.sleep(0.1)
+            else:
+                raise AssertionError("DSAOS window did not map before timeout")
+            time.sleep(0.5)
+        else:
+            time.sleep(3.5)
         assert app.poll() is None, "Window closed during startup"
         # Keep one keyboard attached. Reconnecting between actions can lose
         # keystrokes during a seat capability change.
