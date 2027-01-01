@@ -119,6 +119,10 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             return
         }
         .Find => {
+            if s.screen == "patterns" {
+                cmds.focus(main_key(s.layout).child("${s.page}-patterns-${s.offset}").child("content").child("pb-hdr").child("pb-search"))
+                return
+            }
             if s.layout == 2 { cmds.focus(ui.key("root").child("topbar").child("search-wrap").child("search")) }
             else { cmds.focus(ui.key("root").child("main").child("tools").child("search")) }
             return
@@ -637,6 +641,31 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             match saved {
                 .Some(path) => s.status = "Exported Excalidraw scene to $path"
                 .None => s.status = "Could not export .excalidraw file."
+            }
+            return
+        }
+        .OpenPatternBook => {
+            s.pattern_book_query = ""
+            s.screen = "patterns"
+            return
+        }
+        .PatternBookQuery(text) => {
+            s.pattern_book_query = move text
+            return
+        }
+        .ExportPatternBook => {
+            let groups = build_pattern_book(s.lib, s.pattern_book_query)
+            let md = format_pattern_book_markdown(groups, s.day)
+            let copied = copy_clipboard(md)
+            let home = std.os.env("HOME") ?? ""
+            let saved: Option<str> = if home.starts_with("/") { try export_pattern_book_file(home, groups, s.day) } else { .None }
+            match saved {
+                .Some(path) => {
+                    s.status = if copied { "Copied pattern book & saved to $path" } else { "Saved pattern book to $path" }
+                }
+                .None => {
+                    s.status = if copied { "Copied pattern book Markdown to clipboard." } else { "Could not export pattern book." }
+                }
             }
             return
         }

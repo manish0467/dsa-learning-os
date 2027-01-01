@@ -612,3 +612,129 @@ test "weekly review summarizes solves, attempts, missed redos, topics, next week
         assert saved == md
     }
 }
+
+pub struct PatternBookEntry {
+    attempt_id: i64
+    card_id: i64
+    title: str
+    slug: str
+    level: str
+    topic_tag: str
+    pattern: str
+    day: i64
+}
+
+pub struct PatternBookGroup {
+    tag: str
+    entries: Vec<PatternBookEntry>
+}
+
+pub fn build_pattern_book(lib: Library, query: str) -> Vec<PatternBookGroup> {
+    let cards_by_id: Map<i64, Card> = Map.new()
+    for c in lib.cards {
+        cards_by_id.insert(c.id, c.clone())
+    }
+    let q = std.text.ascii_lower_str(query.trim())
+    let group_idx: Map<str, u64> = Map.new()
+    let groups: Vec<PatternBookGroup> = []
+    for a in lib.attempts {
+        let pat = a.pattern.trim()
+        if pat == "" { continue }
+        let .Some(c) = cards_by_id.lookup(a.card) else { continue }
+        let tag = primary_topic_tag(c.topic)
+        if q != "" && !std.text.ascii_lower_str("${c.title} $tag $pat ${c.link} ${c.level}").contains(q) {
+            continue
+        }
+        let entry = PatternBookEntry {
+            attempt_id: a.id
+            card_id: c.id
+            title: c.title.clone()
+            slug: c.link.clone()
+            level: c.level.clone()
+            topic_tag: tag.clone()
+            pattern: move pat
+            day: a.day
+        }
+        match group_idx.lookup(tag) {
+            .Some(gi) => groups[gi].entries.push(move entry)
+            .None => {
+                let gi = groups.len()
+                group_idx.insert(tag.clone(), gi)
+                groups.push(PatternBookGroup { tag: move tag, entries: [move entry] })
+            }
+        }
+    }
+    move groups
+}
+
+pub fn format_pattern_book_markdown(groups: Vec<PatternBookGroup>, day: i64) -> str {
+    let lines: Vec<str> = []
+    lines.push("# DSAOS Pattern Book (${format_ymd(day)})")
+    lines.push("")
+    if groups.is_empty() {
+        lines.push("_No attempt pattern notes yet._")
+        lines.push("")
+        return std.text.join(lines, "\n")
+    }
+    for g in groups {
+        lines.push("## ${g.tag}")
+        for e in g.entries {
+            let url = "https://leetcode.com/problems/${e.slug}/"
+            let meta = if e.level != "" { "${e.level}, ${format_ymd(e.day)}" } else { format_ymd(e.day) }
+            lines.push("- **[${e.title}]($url)** ($meta) — ${e.pattern}")
+        }
+        lines.push("")
+    }
+    std.text.join(lines, "\n")
+}
+
+pub fn export_pattern_book_file(home: str, groups: Vec<PatternBookGroup>, day: i64) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = "$home/Documents/dsaos"
+    std.sys.Fs.make_dir_all(dir)?
+    let path = "$dir/pattern-book-${format_yyyymmdd(day)}.md"
+    let md = format_pattern_book_markdown(groups, day)
+    std.sys.write_text(path, md)?
+    move path
+}
+
+test "pattern book groups attempt pattern notes by topic tag newest first, filters by search, and exports Markdown" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        setup()?
+        let a = add("Problem", "Two Sum", "two-sum", "W06 Arrays & Hashing; Blind75", "Easy")?
+        let b = add("Problem", "Group Anagrams", "group-anagrams", "W06 Arrays & Hashing; NC150", "Medium")?
+        let c = add("Problem", "Coin Change", "coin-change", "W18 DP; NC150", "Medium")?
+        record_attempt(a, 20878, 12, 0, 0, "complement hash map", "solve")?
+        record_attempt(b, 20879, 20, 0, 0, "frequency key bucketing", "solve")?
+        record_attempt(c, 20880, 35, 1, 0, "bottom-up unbounded knapsack", "solve")?
+        record_attempt(a, 20881, 8, 0, 0, "   ", "redo")?
+
+        let lib = load()?
+        let all = build_pattern_book(lib, "")
+        assert all.len() == 2
+        // Newest group first: W18 DP (attempt on day 20880), then W06 Arrays & Hashing
+        assert all[0].tag == "W18 DP"
+        assert all[0].entries.len() == 1
+        assert all[0].entries[0].slug == "coin-change"
+        // Inside W06 Arrays & Hashing, newest first: Group Anagrams (20879) before Two Sum (20878)
+        assert all[1].tag == "W06 Arrays & Hashing"
+        assert all[1].entries.len() == 2
+        assert all[1].entries[0].title == "Group Anagrams"
+        assert all[1].entries[1].title == "Two Sum"
+
+        // Search filters across pattern, title, and topic
+        let filtered = build_pattern_book(lib, "knapsack")
+        assert filtered.len() == 1 && filtered[0].entries[0].title == "Coin Change"
+
+        let md = format_pattern_book_markdown(all, 20881)
+        assert md.contains("# DSAOS Pattern Book (2027-03-04)")
+        assert md.contains("## W06 Arrays & Hashing")
+        assert md.contains("https://leetcode.com/problems/two-sum/")
+        assert md.contains("complement hash map")
+
+        let td = std.r#test.TempDir.with_prefix("dsaos-pb-")?
+        defer { let _ = try td.close() }
+        let out_path = export_pattern_book_file(td.path(), all, 20881)?
+        assert std.sys.Fs.exists(out_path)?
+        assert std.sys.Fs.read_text(out_path)? == md
+    }
+}

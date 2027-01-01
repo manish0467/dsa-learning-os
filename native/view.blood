@@ -688,6 +688,7 @@ fn activity(s: State, mut v: ui.View<Msg>) {
     }
     v.row("act-actions", ui.Box { gap: 8.0, align: .Center }) { mut v =>
         button(mut v, t, "open-weekly", "Weekly review  Ctrl+K", true, .OpenWeekly)
+        button(mut v, t, "open-pb", "Pattern book  Ctrl+G", false, .OpenPatternBook)
         button(mut v, t, "open-cfq", "CF practice queue  Ctrl+P", false, .OpenCfQueue)
         button(mut v, t, "open-ct", "Log contest  Ctrl+O", false, .OpenContest)
         button(mut v, t, "export-json", "Export JSON", false, .ExportJson)
@@ -825,6 +826,7 @@ fn queue(s: State, mut v: ui.View<Msg>, split_mode: bool) {
                 text(mut v, sub, t.dim, 12.5)
             }
             v.spacer("db-sp", .Fill, .Hug)
+            button(mut v, t, "open-pb-rev", "Pattern book  Ctrl+G", false, .OpenPatternBook)
             button(mut v, t, "start-drill", "Start drill  Ctrl+D", due_drills > 0, .StartDrill)
         }
     }
@@ -1091,6 +1093,7 @@ fn shortcuts(s: State, mut v: ui.View<Msg>) {
         mono(mut v, "Ctrl+P       Open Codeforces practice queue (Enter opens in browser)", t.ink, 12.5)
         mono(mut v, "Ctrl+O       Log a contest & add unsolved problems to upsolve queue", t.ink, 12.5)
         mono(mut v, "Ctrl+B       Open problem sketch pad (Ctrl+Z undo, Ctrl+Y redo)", t.ink, 12.5)
+        mono(mut v, "Ctrl+G       Open searchable pattern book (Ctrl+S exports Markdown)", t.ink, 12.5)
         mono(mut v, "Ctrl+F       Focus search", t.ink, 12.5)
         mono(mut v, "Ctrl+N       Add item or import CSV", t.ink, 12.5)
         mono(mut v, "Ctrl+Enter   Open first result, undo solve, submit form", t.ink, 12.5)
@@ -1595,6 +1598,68 @@ fn sketch_screen(s: State, mut v: ui.View<Msg>) {
     sketch_pad_widget(s, mut v, avail, h)
 }
 
+fn pattern_book_screen(s: State, mut v: ui.View<Msg>) {
+    let t = s.t
+    let spec = field(mut v, t)
+    let groups = build_pattern_book(s.lib, s.pattern_book_query)
+    let total_notes: u64 = 0
+    for g in groups { total_notes += g.entries.len() }
+    let card_st = v.style(ui.Style {
+        bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 10.0,
+        pad: ui.Insets.all(14.0)
+    })
+    let row_st = v.style(ui.Style {
+        bg: .Some(t.bg), border_w: 1.0, border: .Some(t.border), radius: 6.0,
+        pad: ui.Insets.xy(10.0, 8.0)
+    })
+    v.col("pb-hdr", ui.Box { gap: 9.0, style: card_st }) { mut v =>
+        v.row("pb-top", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            bold_text(mut v, "Pattern book", t.ink, 17.0)
+            pill(mut v, "pb-cnt", "$total_notes note(s) · ${groups.len()} topic(s)", t.accent,
+                ui.Color.mix_srgb(t.bg, t.accent, 0.14), ui.Color.mix_srgb(t.bg, t.accent, 0.40), 11.0, true)
+            v.spacer("pb-sp", .Fill, .Hug)
+            button(mut v, t, "pb-exp", "Export Markdown  (Ctrl+S)", true, .ExportPatternBook)
+        }
+        v.field("pb-search", "Search patterns, topics, problems…  Ctrl+F", s.pattern_book_query, spec, { move value => .PatternBookQuery(move value) })
+    }
+    if groups.is_empty() {
+        v.row("pb-empty", ui.Box { style: card_st }) { mut v =>
+            let msg = if s.pattern_book_query.trim() != "" { "No pattern notes match that search." }
+                else { "No attempt pattern notes yet. Add a pattern note when logging solves or redos." }
+            text(mut v, msg, t.dim, 13.5)
+        }
+        return
+    }
+    for gi in 0..groups.len() {
+        let g = groups[gi]
+        v.col_ix(gi, ui.Box { gap: 7.0, style: card_st }) { mut v =>
+            v.row("pbg-head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                bold_text(mut v, g.tag, t.ink, 15.0)
+                mono(mut v, "${g.entries.len()}", t.dim, 11.5)
+            }
+            for ei in 0..g.entries.len() {
+                let e = g.entries[ei]
+                v.col_ix(ei, ui.Box { gap: 4.0, style: row_st }) { mut v =>
+                    v.row("pbe-top", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                        bold_text(mut v, e.title, t.ink, 13.5)
+                        if e.level != "" {
+                            let lc = level_color(e.level, t)
+                            pill(mut v, "pbe-lvl", e.level, lc, ui.Color.mix_srgb(t.bg, lc, 0.14), ui.Color.mix_srgb(t.bg, lc, 0.36), 10.5, false)
+                        }
+                        mono(mut v, format_ymd(e.day), t.dim, 11.0)
+                        v.spacer("pbe-sp", .Fill, .Hug)
+                        if card_index(s.lib, e.card_id) is .Some(ci) {
+                            button(mut v, t, "pbe-det", "Details", false, .Select(ci))
+                            button(mut v, t, "pbe-lc", "LeetCode", false, .Visit(ci))
+                        }
+                    }
+                    text(mut v, e.pattern, t.ink, 13.0)
+                }
+            }
+        }
+    }
+}
+
 // ─── Main Column (Shared across all 3 Layouts) ──────────────────────────────
 
 fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cockpit_mode: bool) {
@@ -1608,7 +1673,7 @@ fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cock
         v.row("heading", ui.Box { align: .Center, gap: 9.0 }) { mut v =>
             if !list { button(mut v, t, "back", "Back", false, .Back) }
             else if !full && !cockpit_mode { button(mut v, t, "menu", "Menu", false, .Help) }
-            bold_text(mut v, if s.screen == "help" { "Shortcuts" } else if s.screen == "drill" { "Pattern drill" } else if s.screen == "mock" { "Mock interview" } else if s.screen == "weekly" { "Weekly review" } else if s.screen == "cf_queue" { "CF practice queue" } else if s.screen == "contest" { "Contest log" } else if s.screen == "sketch" { "Sketch pad" } else { PAGES[s.page] }, t.ink, 22.0)
+            bold_text(mut v, if s.screen == "help" { "Shortcuts" } else if s.screen == "drill" { "Pattern drill" } else if s.screen == "mock" { "Mock interview" } else if s.screen == "weekly" { "Weekly review" } else if s.screen == "cf_queue" { "CF practice queue" } else if s.screen == "contest" { "Contest log" } else if s.screen == "sketch" { "Sketch pad" } else if s.screen == "patterns" { "Pattern book" } else { PAGES[s.page] }, t.ink, 22.0)
             if list && (s.page == PAGE_PRACTICE || s.page == PAGE_COMPANIES) {
                 pill(mut v, "meta", "Problems: ${s.rows.len()} · Unsolved first", t.dim, t.panel, t.border, 11.5, true)
             }
@@ -1663,6 +1728,7 @@ fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cock
                 else if s.screen == "cf_queue" { cf_queue_screen(s, mut v) }
                 else if s.screen == "contest" { contest_screen(s, mut v) }
                 else if s.screen == "sketch" { sketch_screen(s, mut v) }
+                else if s.screen == "patterns" { pattern_book_screen(s, mut v) }
                 else if s.screen == "detail" { detail(s, mut v) }
                 else if s.page == PAGE_ACTIVITY { activity(s, mut v) }
                 else { queue(s, mut v, split_mode) }
@@ -1689,6 +1755,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'p' }, cmd, .OpenCfQueue)
     v.key(.Char { ch: 'o' }, cmd, .OpenContest)
     v.key(.Char { ch: 'b' }, cmd, .OpenSketch(s.selected))
+    v.key(.Char { ch: 'g' }, cmd, .OpenPatternBook)
     v.key(.F { n: 1 }, ui.Mods {}, .Help)
     v.key(.Escape, ui.Mods {}, .Back)
     for i in 0..PAGE_COUNT { v.key(.Char { ch: 49u32 + i.to_u32() }, cmd, .Page(i)) }
@@ -1723,6 +1790,11 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     if s.screen == "sketch" {
         v.key(.Char { ch: 'z' }, cmd, .SketchUndo)
         v.key(.Char { ch: 'y' }, cmd, .SketchRedo)
+    }
+    if s.screen == "patterns" {
+        v.key(.Char { ch: 'f' }, cmd, .Find)
+        v.key(.Char { ch: 's' }, cmd, .ExportPatternBook)
+        v.key(.Enter, cmd, .ExportPatternBook)
     }
     if s.screen == "drill" && s.drill_pos < s.drill_queue.len() {
         if !s.drill_flipped {

@@ -35,7 +35,8 @@ pub enum Msg {
     OpenSketch(u64), SketchTool(u64), SketchColor(u64), SketchLabel(str),
     SketchDown(f64, f64), SketchMove(f64, f64), SketchUp(f64, f64),
     SketchPlaceLabel, SketchUndo, SketchRedo, SketchClear,
-    SketchExportSvg, SketchExportExcalidraw
+    SketchExportSvg, SketchExportExcalidraw,
+    OpenPatternBook, PatternBookQuery(str), ExportPatternBook
 }
 
 pub struct Item {
@@ -122,6 +123,7 @@ pub struct State {
     sketch_undo: Vec<Vec<SketchItem>> = []
     sketch_redo: Vec<Vec<SketchItem>> = []
     sketch_dirty_erase: bool = false
+    pattern_book_query: str = ""
 }
 
 pub fn stage(c: Card) -> str {

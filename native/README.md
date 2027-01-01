@@ -79,6 +79,7 @@ native/dsaos export [path.json]
 | `Ctrl+P` | Open the Codeforces practice queue (`Up`/`Down` to pick, `Enter` to open in browser) |
 | `Ctrl+O` | Log a contest (LeetCode / Codeforces / CodeChef) and queue unsolved problems for upsolve |
 | `Ctrl+B` | Open the problem sketch pad (`Ctrl+Z` undo, `Ctrl+Y` redo) |
+| `Ctrl+G` | Open the searchable pattern book (`Ctrl+S` exports Markdown) |
 | `Ctrl+R` | Reload local data and colors |
 | `F1` | Show shortcuts and pages |
 | `Ctrl+Q`, `Ctrl+W` | Quit |
@@ -89,7 +90,7 @@ Press `Ctrl+O` (or **Log contest** on Activity) to log LeetCode, Codeforces, or 
 
 On **Today** or **Activity** (or via `Ctrl+K`), **Weekly review** summarizes this week's solves, attempts, missed redos, topic progress, and next week's Roadmap v4 list. Press `Ctrl+S` (or `Ctrl+Enter`) on the weekly review screen to export it as Markdown to `~/Documents/dsaos/` and copy it to the Wayland clipboard via `wl-copy`.
 
-On **Review** (or via `Ctrl+D`), **Pattern drill** builds flashcards from problems with attempt pattern notes: recall the pattern from the title and difficulty, press `Space` or `Ctrl+Enter` to flip, then grade **Again** (`1`/`a`, tomorrow) or **Good** (`2`/`g`/`Ctrl+Enter`, +1d / +3d / +7d / 2x).
+On **Review** (or via `Ctrl+D`), **Pattern drill** builds flashcards from problems with attempt pattern notes: recall the pattern from the title and difficulty, press `Space` or `Ctrl+Enter` to flip, then grade **Again** (`1`/`a`, tomorrow) or **Good** (`2`/`g`/`Ctrl+Enter`, +1d / +3d / +7d / 2x). Press `Ctrl+G` (or **Pattern book** on Review/Activity) to browse every attempt pattern note grouped by topic tag (newest first, with problem links and search); press `Ctrl+S` to export the pattern book as Markdown to `~/Documents/dsaos/` and the clipboard.
 
 On a topic, **Done-when check** picks two unsolved Medium problems whose topic tag matches, starts a 25-minute timer, and records pass or fail. Pass marks the topic Done. Press `Ctrl+M` (or **Start mock** on Topics) to run a 45-minute **Mock interview** with 2 random problems from topics marked Done (preferring unsolved, else oldest solved), a 5-point interview checklist (clarify, brute force, optimise, complexity, test cases), and per-problem recording with the `mock` flag. **Activity** includes a **Weak-topic panel** showing attempts, clean first-try rate, average minutes, hint/solution rates, and missed redos per week/topic tag; topics below 60% clean with at least 3 attempts are flagged on Activity and Topics.
 
@@ -100,7 +101,7 @@ On a topic, **Done-when check** picks two unsolved Medium problems whose topic t
 | Today | Default page, roadmap week from the start date, due redos, contest upsolve queue, daily new-problem cap, revision-only consolidation weeks, exam mode (`Ctrl+E`) | Web dashboard widgets |
 | Practice | Search, difficulty and status filters, stars, notes, problem timer with 45m hint nudge, built-in sketch pad (`Ctrl+B`) with SVG/PNG/Excalidraw export, attempt log, solve and undo | LeetCode sync, editing and deletion |
 | Companies | CSV merge, target selection, per-company progress, ranked practice | Time windows, snapshot dates, list replacement and removal |
-| Review | Due queue, redo ladder, four recall grades, spaced scheduling, pattern drill flashcards (`Ctrl+D`) | Full rating controls and weekly history |
+| Review | Due queue, redo ladder, four recall grades, spaced scheduling, pattern drill flashcards (`Ctrl+D`), searchable pattern book (`Ctrl+G`) with Markdown export | Full rating controls and weekly history |
 | Topics and tech stack | Create, cycle stages, write notes, 25-minute done-when check, 45-minute mock interview (`Ctrl+M`), weak-topic alert banner | Drag-and-drop board, explicit problem links, projects and attachments |
 | Library | Starter links, add links, search and star | Full catalog, fuzzy search and view preferences |
 | Activity | Solve streak, 12-week heatmap (attempt-backed stats only), weak-topic diagnostics panel (<60% clean flagged), weekly review (`Ctrl+K`) with Markdown export, contest log (`Ctrl+O`), Codeforces rating history + solved sync + practice queue (`Ctrl+P`) | Year view |
