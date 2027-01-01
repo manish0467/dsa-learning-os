@@ -726,8 +726,9 @@ fn queue(s: State, mut v: ui.View<Msg>, split_mode: bool) {
     if s.page == PAGE_COMPANIES { companies(s, mut v) }
     if s.page == PAGE_TODAY {
         let week = roadmap_week(s.day, s.start)
+        let revision = is_consolidation_week(week, s.consolidation)
         let note = if before_start(s.day, s.start) { " · ${start_note(s.start)}" } else { "" }
-        let banner_bd = if s.exam_mode { ui.Color.mix_srgb(t.bg, t.amber, 0.55) } else { t.border }
+        let banner_bd = if s.exam_mode || revision { ui.Color.mix_srgb(t.bg, t.amber, 0.55) } else { t.border }
         let banner = v.style(ui.Style {
             bg: .Some(t.surface), border_w: 1.0, border: .Some(banner_bd), radius: 8.0,
             pad: ui.Insets.all(12.0)
@@ -735,6 +736,9 @@ fn queue(s: State, mut v: ui.View<Msg>, split_mode: bool) {
         v.col("today-banner", ui.Box { gap: 5.0, style: banner }) { mut v =>
             v.row("today-head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                 bold_text(mut v, "Week $week$note", t.ink, 16.0)
+                if revision {
+                    pill(mut v, "rev-pill", "REVISION WEEK", t.contrast, t.amber, t.amber, 10.5, true)
+                }
                 if s.exam_mode {
                     pill(mut v, "exam-pill", "EXAM MODE", t.contrast, t.amber, t.amber, 10.5, true)
                 }
@@ -742,13 +746,16 @@ fn queue(s: State, mut v: ui.View<Msg>, split_mode: bool) {
                 button(mut v, t, "exam-toggle", if s.exam_mode { "Exam mode: On" } else { "Exam mode" }, s.exam_mode, .ToggleExam)
             }
             let desc = if s.exam_mode { "Exam mode active · Due redos and topic reviews only, no new problems." }
+                else if revision { "Revision week · Due items only — no new Roadmap v4 problems." }
                 else { "Due redos first, then up to ${s.daily} new Roadmap v4 problem(s) for this week." }
             text(mut v, desc, t.dim, 12.5)
         }
     }
     if s.rows.is_empty() {
         if s.page == PAGE_COMPANIES && s.lib.entries.is_empty() { return }
+        let revision = is_consolidation_week(roadmap_week(s.day, s.start), s.consolidation)
         let empty = if s.page == PAGE_TODAY && s.exam_mode && s.query == "" { "Exam mode: no due redos or topic reviews right now." }
+            else if s.page == PAGE_TODAY && revision && s.query == "" { "Revision week: all due items are caught up." }
             else if s.page == PAGE_TODAY && s.query == "" { "Nothing queued. Import Roadmap v4 or wait for the next redo." }
             else if s.page == PAGE_REVIEW && s.query == "" && s.filter == 0 { "All caught up. Solves come back for review tomorrow." }
             else if s.page == PAGE_TECH && s.query == "" { "Add a technology to start tracking your stack." }
@@ -837,7 +844,9 @@ fn queue(s: State, mut v: ui.View<Msg>, split_mode: bool) {
                 } else {
                     button(mut v, t, "review", "Review", true, .Select(i))
                 }
-            } else if s.page == PAGE_TODAY && c.kind == "Topic" && due(c, s.day) {
+            } else if s.page == PAGE_TODAY && redo_due(s.lib, c.id, s.day) {
+                button(mut v, t, "redo-ok", "Redo done", next, .RedoOk(i))
+            } else if s.page == PAGE_TODAY && due(c, s.day) && (c.kind == "Topic" || is_consolidation_week(roadmap_week(s.day, s.start), s.consolidation)) {
                 button(mut v, t, "review", "Review", next, .Select(i))
             }
             else { action(c, i, t, next, mut v) }
@@ -965,7 +974,11 @@ fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cock
                 pill(mut v, "meta", "Problems: ${s.rows.len()} · Unsolved first", t.dim, t.panel, t.border, 11.5, true)
             }
             if list && s.page == PAGE_TODAY {
-                pill(mut v, "meta", "Week ${roadmap_week(s.day, s.start)} · ${s.rows.len()} queued", t.dim, t.panel, t.border, 11.5, true)
+                let week = roadmap_week(s.day, s.start)
+                pill(mut v, "meta", "Week $week · ${s.rows.len()} queued", t.dim, t.panel, t.border, 11.5, true)
+                if is_consolidation_week(week, s.consolidation) {
+                    pill(mut v, "rev-ind", "Revision week", t.contrast, t.amber, t.amber, 11.0, true)
+                }
                 if s.exam_mode {
                     pill(mut v, "exam-ind", "Exam mode", t.contrast, t.amber, t.amber, 11.0, true)
                 }

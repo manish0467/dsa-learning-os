@@ -73,6 +73,7 @@ pub struct State {
     start: i64 = DEFAULT_START
     daily: u64 = 1
     exam_mode: bool = false
+    consolidation: Vec<i64> = []
 }
 
 pub fn stage(c: Card) -> str {
@@ -143,6 +144,17 @@ fn refresh_today(mut s: State) {
         return
     }
     let week = roadmap_week(s.day, s.start)
+    if is_consolidation_week(week, s.consolidation) {
+        for i in 0..s.lib.cards.len() {
+            let c = s.lib.cards[i]
+            if seen.contains(c.id) || !due(c, s.day) { continue }
+            if q != "" && !std.text.ascii_lower_str("${c.title} ${c.topic} ${c.note} ${c.link}").contains(q) { continue }
+            let label = if c.kind == "Topic" { "Topic review" } else { "Review" }
+            push_row(mut s, i, label)
+            seen.insert(c.id)
+        }
+        return
+    }
     let cap = s.daily
     let used = new_solves_today(s.lib, s.day)
     let left = if used >= cap { 0 } else { cap - used }
@@ -224,6 +236,7 @@ pub fn load_prefs(mut s: State) needs { sql.Db } {
     s.start = start_day()
     s.daily = daily_new()
     s.exam_mode = exam_mode()
+    s.consolidation = consolidation_weeks()
 }
 
 pub fn page(mut s: State, n: u64) {
@@ -285,5 +298,36 @@ test "exam mode shows only due redos and topic reviews on Today" {
         assert s.rows[0].names == "Redo"
         assert s.rows[1].title == "Arrays"
         assert s.rows[1].names == "Topic review"
+    }
+}
+
+test "consolidation weeks show Revision week due items only on Today" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        let redo_id = add("Problem", "Redo Item", "redo-item", "W08 Math", "Easy")?
+        let review_id = add("Problem", "Due Review", "due-review", "W08 Math", "Medium")?
+        let new_w9 = add("Problem", "New W09", "new-w09", "W09 Revision", "Medium")?
+        let topic_id = add("Topic", "Math", "math", "", "")?
+        let _ = sql"INSERT INTO targets(company,active) VALUES($ROADMAP,1)".exec()?
+        let _ = sql"INSERT INTO entries(card,company,frequency) VALUES($new_w9,$ROADMAP,100.0)".exec()?
+        let start: i64 = 100
+        let w9_day = start + 8 * 7
+        let _ = sql"UPDATE cards SET solved=150, due=$w9_day WHERE id=$review_id".exec()?
+        let _ = sql"UPDATE cards SET stage=1, due=$w9_day WHERE id=$topic_id".exec()?
+        let initial = load()?
+        assert redo_id == initial.cards[0].id
+        apply_attempt(initial.cards[0], w9_day - 3, 20, true, false, "math", false)?
+        let s = State { lib: load()?, t: Palette {}, day: w9_day, page: PAGE_TODAY, start: start, daily: 2 }
+        load_prefs(mut s)
+        s.start = start
+        assert roadmap_week(s.day, s.start) == 9
+        assert is_consolidation_week(9, s.consolidation)
+        refresh(mut s)
+        assert s.rows.len() == 3
+        assert s.rows[0].title == "Redo Item"
+        assert s.rows[1].title == "Due Review"
+        assert s.rows[2].title == "Math"
+        // Ensure New W09 is not queued during revision week.
+        for r in s.rows { assert r.title != "New W09" }
     }
 }

@@ -2,6 +2,7 @@ namespace dsaos
 
 pub const ROADMAP: str = "Roadmap v4"
 pub const DEFAULT_START: i64 = 20878
+pub const DEFAULT_CONSOLIDATION_WEEKS: str = "9,17,25,33,44"
 pub const CHECK_SECS: u64 = 25 * 60
 pub const PROBLEM_NUDGE_SECS: u64 = 45 * 60
 
@@ -55,6 +56,31 @@ pub fn exam_mode() -> bool needs { sql.Db } {
 
 pub fn set_exam_mode(on: bool) needs { sql.Db } fails { sql.Error } {
     set_pref("exam_mode", if on { 1 } else { 0 })?
+}
+
+pub fn parse_week_list(raw: str) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for part in raw.split(",") {
+        let trimmed = part.trim()
+        if trimmed == "" { continue }
+        let parsed: Option<i64> = try std.num.parse_i64(trimmed)
+        if parsed is .Some(w) && w > 0 {
+            out.push(w)
+        }
+    }
+    move out
+}
+
+pub fn consolidation_weeks() -> Vec<i64> needs { sql.Db } {
+    parse_week_list(get_text("consolidation_weeks", DEFAULT_CONSOLIDATION_WEEKS))
+}
+
+pub fn is_consolidation_week(week: i64, weeks: Vec<i64>) -> bool {
+    if week <= 0 { return false }
+    for w in weeks {
+        if w == week { return true }
+    }
+    false
 }
 
 pub fn week_tag(topic: str) -> i64 {
@@ -338,4 +364,29 @@ test "problem timer tracks elapsed time, 45-minute hint nudge, and attempt prefi
     assert prefill_minutes(7, 7, 0) == ""
     assert prefill_minutes(7, 7, 1200) == "20"
     assert prefill_minutes(7, 7, 2700) == "45"
+}
+
+test "consolidation weeks parse pref lists and match revision weeks" {
+    let weeks = parse_week_list("9, 17, 25, 33, 44, , bad, -2")
+    assert weeks.len() == 5
+    assert is_consolidation_week(9, weeks)
+    assert is_consolidation_week(17, weeks)
+    assert is_consolidation_week(25, weeks)
+    assert is_consolidation_week(33, weeks)
+    assert is_consolidation_week(44, weeks)
+    assert !is_consolidation_week(1, weeks)
+    assert !is_consolidation_week(10, weeks)
+    assert !is_consolidation_week(0, weeks)
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        let loaded = consolidation_weeks()
+        assert loaded.len() == 5
+        assert is_consolidation_week(9, loaded)
+        set_text("consolidation_weeks", "4,8")?
+        migrate()?
+        let custom = consolidation_weeks()
+        assert custom.len() == 2
+        assert is_consolidation_week(4, custom)
+        assert !is_consolidation_week(9, custom)
+    }
 }

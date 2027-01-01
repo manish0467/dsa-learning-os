@@ -45,9 +45,9 @@ The fresh workspace includes 16 general practice problems, related topics and re
 
 Imports merge by LeetCode slug and keep the highest frequency for each company and problem. Use the same company spelling and capitalization when updating a list. Pause a company to exclude it from the ranking. **Up next** highlights the first unsolved result. Company problems rank by distinct active company count, highest frequency, and title. Click a company name to view just its list; click again to clear it.
 
-The workspace migrates in place. New tables (`attempts`, `redos`, `checks`, `cf_ratings`, `prefs_text`) and default prefs (`start_day` = 2027-03-01, `daily_new` = 1, `exam_mode` = 0) are added without rewriting existing cards, targets, entries, events or prefs.
+The workspace migrates in place. New tables (`attempts`, `redos`, `checks`, `cf_ratings`, `prefs_text`) and default prefs (`start_day` = 2027-03-01, `daily_new` = 1, `exam_mode` = 0, `consolidation_weeks` = `9,17,25,33,44`) are added without rewriting existing cards, targets, entries, events or prefs.
 
-Roadmap week comes from `start_day`. Before that date the app stays on week 1 and shows a **starts Mar 1** note. A problem belongs to week `N` when its `topic` starts with `W` plus that number, for example `W03 Arrays & Hashing; Blind75; NC150; CF`. Today lists due redos, then unsolved Roadmap v4 problems for the current week, capped by `daily_new`. Press `Ctrl+E` (or click **Exam mode** on Today) to switch Today to due redos and due topic reviews only, hiding new problems.
+Roadmap week comes from `start_day`. Before that date the app stays on week 1 and shows a **starts Mar 1** note. A problem belongs to week `N` when its `topic` starts with `W` plus that number, for example `W03 Arrays & Hashing; Blind75; NC150; CF`. Today lists due redos, then unsolved Roadmap v4 problems for the current week, capped by `daily_new`. Weeks listed in `consolidation_weeks` (default `9,17,25,33,44`) show a **Revision week** banner and queue due items only, with no new problems. Press `Ctrl+E` (or click **Exam mode** on Today) to switch Today to due redos and due topic reviews only, hiding new problems.
 
 Headless commands (reload an already open window after importing):
 
@@ -83,7 +83,7 @@ On a topic, **Done-when check** picks two unsolved Medium problems whose topic t
 
 | Area | Native now | Remaining web features |
 | --- | --- | --- |
-| Today | Default page, roadmap week from the start date, due redos, daily new-problem cap, exam mode (`Ctrl+E`) | Web dashboard widgets |
+| Today | Default page, roadmap week from the start date, due redos, daily new-problem cap, revision-only consolidation weeks, exam mode (`Ctrl+E`) | Web dashboard widgets |
 | Practice | Search, difficulty and status filters, stars, notes, problem timer with 45m hint nudge, attempt log, solve and undo | LeetCode sync, editing and deletion |
 | Companies | CSV merge, target selection, per-company progress, ranked practice | Time windows, snapshot dates, list replacement and removal |
 | Review | Due queue, redo ladder, four recall grades, spaced scheduling | Full rating controls and weekly history |

@@ -162,6 +162,7 @@ pub fn migrate() needs { sql.Db } fails { sql.Error } {
     let _ = sql"INSERT OR IGNORE INTO prefs(k,v) VALUES('daily_new', 1)".exec()?
     let _ = sql"INSERT OR IGNORE INTO prefs(k,v) VALUES('exam_mode', 0)".exec()?
     let _ = sql"INSERT OR IGNORE INTO prefs_text(k,v) VALUES('cf_handle', '')".exec()?
+    let _ = sql"INSERT OR IGNORE INTO prefs_text(k,v) VALUES('consolidation_weeks', '9,17,25,33,44')".exec()?
 }
 
 pub fn get_pref(key: str, fallback: u64) -> u64 needs { sql.Db } {
@@ -239,6 +240,7 @@ test "migration is additive and idempotent" {
         assert get_pref("start_day", 0) == 20878
         assert get_pref("daily_new", 0) == 1
         assert get_pref("exam_mode", 1) == 0
+        assert get_text("consolidation_weeks", "") == "9,17,25,33,44"
         assert sql"SELECT count(*) FROM attempts".scalar<i64>()? == 0
         assert sql"SELECT count(*) FROM redos".scalar<i64>()? == 0
         assert sql"SELECT count(*) FROM cf_ratings".scalar<i64>()? == 0
