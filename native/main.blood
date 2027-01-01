@@ -200,6 +200,79 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             s.drill_flipped = false
             s.status = if good { "Pattern marked Good." } else { "Pattern scheduled Again for tomorrow." }
         }
+        .StartMock => {
+            let ids = pick_mock_problems(s.lib, std.sys.Clock.now())
+            if ids.len() < 2 {
+                s.status = "Mark at least one topic Done with 2 matching problems first."
+                return
+            }
+            s.mock_a = ids[0]
+            s.mock_b = ids[1]
+            s.mock_slot = 0
+            s.mock_started = std.sys.Clock.now()
+            s.mock_left = MOCK_SECS
+            s.mock_gen += 1
+            s.mock_checks_a = 0
+            s.mock_checks_b = 0
+            s.mock_done_a = false
+            s.mock_done_b = false
+            s.mock_hint = false
+            s.mock_solution = false
+            s.mock_minutes = ""
+            s.mock_pattern = ""
+            s.screen = "mock"
+            cmds.after(std.time.seconds(1), .MockTick(s.mock_gen))
+            return
+        }
+        .MockTick(gen) => {
+            if s.screen != "mock" || gen != s.mock_gen { return }
+            let elapsed = timer_elapsed_secs(s.mock_started, std.sys.Clock.now())
+            s.mock_left = if elapsed >= MOCK_SECS { 0 } else { MOCK_SECS - elapsed }
+            if s.mock_left > 0 { cmds.after(std.time.seconds(1), .MockTick(gen)) }
+            return
+        }
+        .MockSlot(slot) => {
+            s.mock_slot = slot % 2
+            s.mock_hint = false
+            s.mock_solution = false
+            s.mock_pattern = ""
+            let elapsed = timer_elapsed_secs(s.mock_started, std.sys.Clock.now())
+            let mins = timer_minutes(elapsed)
+            s.mock_minutes = if mins > 0 { "$mins" } else { "" }
+            return
+        }
+        .MockCheck(bit) => {
+            if bit >= 5 { return }
+            let mask = 1u64 << bit
+            if s.mock_slot == 0 { s.mock_checks_a = s.mock_checks_a ^ mask }
+            else { s.mock_checks_b = s.mock_checks_b ^ mask }
+            return
+        }
+        .MockHint => { s.mock_hint = !s.mock_hint; return }
+        .MockSolution => { s.mock_solution = !s.mock_solution; return }
+        .MockMinutes(text) => { s.mock_minutes = move text; return }
+        .MockPattern(text) => { s.mock_pattern = move text; return }
+        .MockRecord => {
+            let target_id = if s.mock_slot == 0 { s.mock_a } else { s.mock_b }
+            let .Some(ci) = card_index(s.lib, target_id) else { return }
+            let elapsed = timer_elapsed_secs(s.mock_started, std.sys.Clock.now())
+            let default_mins = timer_minutes(elapsed).to_i64()
+            let mins = if s.mock_minutes.trim() == "" { default_mins }
+                else { (std.num.parse_i64(s.mock_minutes.trim()) ?? -1) }
+            if mins < 0 { s.status = "Minutes must be a whole number."; return }
+            apply_mock_attempt(s.lib.cards[ci], s.day, mins, s.mock_hint, s.mock_solution, s.mock_pattern.clone())?
+            if s.mock_slot == 0 { s.mock_done_a = true } else { s.mock_done_b = true }
+            s.mock_hint = false
+            s.mock_solution = false
+            s.mock_minutes = ""
+            s.mock_pattern = ""
+            if s.mock_done_a && s.mock_done_b {
+                s.status = "Both mock interview problems recorded."
+            } else {
+                s.mock_slot = if s.mock_done_a { 1 } else { 0 }
+                s.status = "Mock attempt recorded."
+            }
+        }
         .Pass => {
             save_check(s.lib.cards[s.check_topic].id, s.day, s.check_a, s.check_b, true)?
             s.screen = "list"

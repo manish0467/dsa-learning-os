@@ -45,6 +45,7 @@ pub struct Attempt {
     solution: i64
     pattern: str
     kind: str
+    mock: i64
 }
 
 @derive(sql.Row)
@@ -139,7 +140,8 @@ pub fn migrate() needs { sql.Db } fails { sql.Error } {
             hint INTEGER NOT NULL DEFAULT 0,
             solution INTEGER NOT NULL DEFAULT 0,
             pattern TEXT NOT NULL DEFAULT '',
-            kind TEXT NOT NULL DEFAULT 'solve'
+            kind TEXT NOT NULL DEFAULT 'solve',
+            mock INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS redos(
             card INTEGER PRIMARY KEY REFERENCES cards(id),
@@ -173,6 +175,10 @@ pub fn migrate() needs { sql.Db } fails { sql.Error } {
             reps INTEGER NOT NULL DEFAULT 0
         );
     """)?
+    let has_mock: Option<i64> = try sql"SELECT count(mock) FROM attempts".scalar<i64>()
+    if has_mock.is_none() {
+        let _ = sql"ALTER TABLE attempts ADD COLUMN mock INTEGER NOT NULL DEFAULT 0".exec()?
+    }
     let _ = sql"INSERT OR IGNORE INTO prefs(k,v) VALUES('start_day', 20878)".exec()?
     let _ = sql"INSERT OR IGNORE INTO prefs(k,v) VALUES('daily_new', 1)".exec()?
     let _ = sql"INSERT OR IGNORE INTO prefs(k,v) VALUES('exam_mode', 0)".exec()?
@@ -210,7 +216,7 @@ pub fn load() -> Library needs { sql.Db } fails { sql.Error } {
         cards: sql"SELECT * FROM cards ORDER BY id".query_as<Card>()?
         entries: sql"SELECT e.card, e.company, e.frequency, t.active FROM entries e JOIN targets t ON t.company=e.company ORDER BY e.company".query_as<Entry>()?
         events: sql"SELECT * FROM events ORDER BY day DESC".query_as<Activity>()?
-        attempts: sql"SELECT * FROM attempts ORDER BY id DESC".query_as<Attempt>()?
+        attempts: sql"SELECT id, card, day, minutes, hint, solution, pattern, kind, mock FROM attempts ORDER BY id DESC".query_as<Attempt>()?
         redos: sql"SELECT * FROM redos ORDER BY due, card".query_as<Redo>()?
         ratings: sql"SELECT * FROM cf_ratings ORDER BY at, contest_id".query_as<Rating>()?
         checks: sql"SELECT * FROM checks ORDER BY id DESC".query_as<CheckRun>()?
@@ -332,6 +338,40 @@ test "migration is additive and idempotent" {
         assert sql"SELECT count(*) FROM cf_ratings".scalar<i64>()? == 0
         assert sql"SELECT count(*) FROM checks".scalar<i64>()? == 0
         assert sql"SELECT count(*) FROM pattern_drills".scalar<i64>()? == 0
+    }
+}
+
+test "migration safely adds attempts.mock column without rewriting existing rows" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        sql.exec_script("""
+            CREATE TABLE cards(
+                id INTEGER PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL,
+                link TEXT NOT NULL, topic TEXT NOT NULL, level TEXT NOT NULL,
+                note TEXT NOT NULL DEFAULT '', solved INTEGER NOT NULL DEFAULT 0,
+                starred INTEGER NOT NULL DEFAULT 0, stage INTEGER NOT NULL DEFAULT 0,
+                due INTEGER NOT NULL DEFAULT 0, interval INTEGER NOT NULL DEFAULT 0,
+                ease INTEGER NOT NULL DEFAULT 250, reps INTEGER NOT NULL DEFAULT 0,
+                UNIQUE(kind, link)
+            );
+            CREATE TABLE targets(company TEXT PRIMARY KEY, active INTEGER NOT NULL DEFAULT 1);
+            CREATE TABLE entries(card INTEGER NOT NULL, company TEXT NOT NULL, frequency REAL NOT NULL, PRIMARY KEY(company,card));
+            CREATE TABLE events(day INTEGER NOT NULL, card INTEGER NOT NULL, grade INTEGER NOT NULL, PRIMARY KEY(day,card,grade));
+            CREATE TABLE prefs(k TEXT PRIMARY KEY, v INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE attempts(
+                id INTEGER PRIMARY KEY, card INTEGER NOT NULL, day INTEGER NOT NULL,
+                minutes INTEGER NOT NULL DEFAULT 0, hint INTEGER NOT NULL DEFAULT 0,
+                solution INTEGER NOT NULL DEFAULT 0, pattern TEXT NOT NULL DEFAULT '',
+                kind TEXT NOT NULL DEFAULT 'solve'
+            );
+        """)?
+        let cid = add("Problem", "Legacy", "legacy", "Array", "Easy")?
+        let _ = sql"INSERT INTO attempts(card,day,minutes,hint,solution,pattern,kind) VALUES($cid,100,20,0,0,'old','solve')".exec()?
+        setup()?
+        migrate()?
+        let lib = load()?
+        assert lib.attempts.len() == 1
+        assert lib.attempts[0].pattern == "old"
+        assert lib.attempts[0].mock == 0
     }
 }
 

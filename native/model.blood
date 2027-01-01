@@ -24,7 +24,9 @@ pub enum Msg {
     Difficulty, SetDifficulty(u64), Target(str), Company(str), Offset(u64),
     Layout(u64), CycleLayout, Log(u64), Minutes(str), Hint, Solution, Pattern(str),
     Commit, RedoOk(u64), RedoFail(u64), Check(u64), Pass, Fail, Tick, TimerTick(u64), StopTimer,
-    ToggleExam, StartDrill, DrillFlip, DrillGrade(bool)
+    ToggleExam, StartDrill, DrillFlip, DrillGrade(bool),
+    StartMock, MockTick(u64), MockSlot(u64), MockCheck(u64), MockHint, MockSolution,
+    MockMinutes(str), MockPattern(str), MockRecord
 }
 
 pub struct Item {
@@ -78,6 +80,20 @@ pub struct State {
     drill_pos: u64 = 0
     drill_flipped: bool = false
     drill_done: u64 = 0
+    mock_a: i64 = 0
+    mock_b: i64 = 0
+    mock_slot: u64 = 0
+    mock_started: u64 = 0
+    mock_left: u64 = 0
+    mock_gen: u64 = 0
+    mock_checks_a: u64 = 0
+    mock_checks_b: u64 = 0
+    mock_done_a: bool = false
+    mock_done_b: bool = false
+    mock_hint: bool = false
+    mock_solution: bool = false
+    mock_minutes: str = ""
+    mock_pattern: str = ""
 }
 
 pub fn stage(c: Card) -> str {

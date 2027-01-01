@@ -276,3 +276,143 @@ test "pattern drill selects due pattern notes and schedules again/good" {
         assert lib.drills[0].due == 113
     }
 }
+
+pub const MOCK_SECS: u64 = 45 * 60
+pub const MOCK_CHECKS: [str; 5] = [
+    "Clarify constraints & edge cases",
+    "Brute force baseline",
+    "Optimise algorithm",
+    "State time & space complexity",
+    "Dry-run test cases"
+]
+
+struct SolvedCandidate {
+    solved: i64
+    card: i64
+}
+
+fn compare_solved_cand(a: SolvedCandidate, b: SolvedCandidate) -> Ordering {
+    if a.solved != b.solved { return if a.solved < b.solved { .Less } else { .Greater } }
+    if a.card == b.card { return .Equal }
+    if a.card < b.card { .Less } else { .Greater }
+}
+
+pub fn pick_mock_problems(lib: Library, seed: u64) -> Vec<i64> {
+    let done_topics: Vec<str> = []
+    for c in lib.cards {
+        if c.kind == "Topic" && c.stage == 3 {
+            done_topics.push(c.title.clone())
+        }
+    }
+    if done_topics.is_empty() { return [] }
+
+    let unsolved: Vec<i64> = []
+    let solved: Vec<SolvedCandidate> = []
+    for c in lib.cards {
+        if c.kind != "Problem" { continue }
+        let matched = false
+        for tag in done_topics {
+            if topic_match(c.topic, tag) { matched = true; break }
+        }
+        if !matched { continue }
+        if c.solved == 0 {
+            unsolved.push(c.id)
+        } else {
+            solved.push(SolvedCandidate { solved: c.solved, card: c.id })
+        }
+    }
+
+    let rng = std.rand.seeded(seed)
+    if unsolved.len() > 1 {
+        let i = unsolved.len() - 1
+        while i > 0 {
+            let j = rng.below(i + 1)
+            let tmp = unsolved[i]
+            unsolved[i] = unsolved[j]
+            unsolved[j] = tmp
+            i -= 1
+        }
+    }
+    let out: Vec<i64> = []
+    for id in unsolved {
+        out.push(id)
+        if out.len() >= 2 { return move out }
+    }
+
+    // Shuffle before sorting so ties on the same solved day break randomly,
+    // while strictly preferring oldest solved day first.
+    if solved.len() > 1 {
+        let i = solved.len() - 1
+        while i > 0 {
+            let j = rng.below(i + 1)
+            let tmp = solved[i]
+            solved[i] = solved[j]
+            solved[j] = tmp
+            i -= 1
+        }
+    }
+    solved.sort_by(compare_solved_cand)
+    for sc in solved {
+        out.push(sc.card)
+        if out.len() >= 2 { break }
+    }
+    move out
+}
+
+pub fn apply_mock_attempt(c: Card, day: i64, minutes: i64, hint: bool, solution: bool, pattern: str) needs { sql.Db } fails { sql.Error } {
+    let h: i64 = if hint { 1 } else { 0 }
+    let s: i64 = if solution { 1 } else { 0 }
+    let pat = pattern.trim()
+    let _ = sql"INSERT INTO attempts(card,day,minutes,hint,solution,pattern,kind,mock) VALUES(${c.id},$day,$minutes,$h,$s,$pat,'mock',1)".exec()?
+    if c.solved == 0 { solve(c, day)? }
+    if hint || solution {
+        schedule_redo(c.id, day, 1)?
+        let _ = sql"UPDATE cards SET due=0 WHERE id=${c.id}".exec()?
+    }
+}
+
+test "mock interview picks 2 from Done topics preferring unsolved then oldest solved and logs mock flag" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        let t_done = add("Topic", "Graph", "graph", "", "")?
+        let t_open = add("Topic", "Tree", "tree", "", "")?
+        let _ = sql"UPDATE cards SET stage=3 WHERE id=$t_done".exec()?
+        let _ = sql"UPDATE cards SET stage=1 WHERE id=$t_open".exec()?
+        let g1 = add("Problem", "Islands", "islands", "W20 Graph", "Medium")?
+        let g2 = add("Problem", "Clone Graph", "clone-graph", "W20 Graph", "Medium")?
+        let g3 = add("Problem", "Course Schedule", "course-schedule", "W20 Graph", "Medium")?
+        let tr = add("Problem", "Invert Tree", "invert-tree", "W14 Tree", "Easy")?
+
+        // All 3 graph problems unsolved -> picks 2 graph problems (never Tree)
+        let p1 = pick_mock_problems(load()?, 42)
+        assert p1.len() == 2
+        assert p1[0] != tr && p1[1] != tr && p1[0] != p1[1]
+
+        // Mark g1 solved on day 120, g2 solved on day 100, g3 still unsolved ->
+        // must pick g3 (unsolved) and g2 (oldest solved, day 100).
+        let _ = sql"UPDATE cards SET solved=120 WHERE id=$g1".exec()?
+        let _ = sql"UPDATE cards SET solved=100 WHERE id=$g2".exec()?
+        let p2 = pick_mock_problems(load()?, 7)
+        assert p2.len() == 2
+        assert p2[0] == g3
+        assert p2[1] == g2
+
+        // Mark g3 solved on day 110 -> all solved; must pick oldest two: g2 (100) and g3 (110).
+        let _ = sql"UPDATE cards SET solved=110 WHERE id=$g3".exec()?
+        let p3 = pick_mock_problems(load()?, 99)
+        assert p3.len() == 2
+        assert p3[0] == g2
+        assert p3[1] == g3
+
+        // Record a mock attempt with hint -> mock=1 and schedules redo
+        let lib = load()?
+        let .Some(idx) = card_index(lib, g3) else { assert false; return }
+        apply_mock_attempt(lib.cards[idx], 130, 22, true, false, "topo sort")?
+        let after = load()?
+        assert after.attempts.len() == 1
+        assert after.attempts[0].mock == 1
+        assert after.attempts[0].kind == "mock"
+        assert after.attempts[0].minutes == 22
+        assert redo_due(after, g3, 133)
+    }
+}

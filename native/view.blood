@@ -785,6 +785,18 @@ fn queue(s: State, mut v: ui.View<Msg>, split_mode: bool) {
         }
     }
     if s.page == PAGE_TOPICS {
+        let mock_bar = v.style(ui.Style {
+            bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 8.0,
+            pad: ui.Insets.all(11.0)
+        })
+        v.row("mock-banner", ui.Box { gap: 10.0, align: .Center, style: mock_bar }) { mut v =>
+            v.col("mb-txt", ui.Box { gap: 3.0 }) { mut v =>
+                bold_text(mut v, "Mock interview", t.ink, 14.0)
+                text(mut v, "45-minute timed session with 2 random problems from topics marked Done.", t.dim, 12.5)
+            }
+            v.spacer("mb-sp", .Fill, .Hug)
+            button(mut v, t, "start-mock", "Start mock  Ctrl+M", true, .StartMock)
+        }
         let stats = weak_topic_stats(s.lib)
         let weak_names: Vec<str> = []
         for st in stats {
@@ -962,6 +974,7 @@ fn shortcuts(s: State, mut v: ui.View<Msg>) {
         mono(mut v, "Ctrl+L       Cycle layout (Queue / Split / Cockpit)", t.accent, 12.5)
         mono(mut v, "Ctrl+E       Toggle exam mode (due redos & topic reviews only)", t.ink, 12.5)
         mono(mut v, "Ctrl+D       Open pattern drill flashcards", t.ink, 12.5)
+        mono(mut v, "Ctrl+M       Start 45-min mock interview (2 problems from Done topics)", t.ink, 12.5)
         mono(mut v, "Ctrl+F       Focus search", t.ink, 12.5)
         mono(mut v, "Ctrl+N       Add item or import CSV", t.ink, 12.5)
         mono(mut v, "Ctrl+Enter   Open first result, undo solve, submit form", t.ink, 12.5)
@@ -1104,6 +1117,75 @@ fn drill_screen(s: State, mut v: ui.View<Msg>) {
     }
 }
 
+fn mock_screen(s: State, mut v: ui.View<Msg>) {
+    let t = s.t
+    let spec = field(mut v, t)
+    let card_st = v.style(ui.Style {
+        bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 10.0,
+        pad: ui.Insets.all(16.0)
+    })
+    let sub_st = v.style(ui.Style {
+        bg: .Some(t.bg), border_w: 1.0, border: .Some(t.border), radius: 8.0,
+        pad: ui.Insets.all(12.0)
+    })
+    v.col("mock-card", ui.Box { gap: 12.0, style: card_st }) { mut v =>
+        v.row("mk-head", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            bold_text(mut v, "Mock interview", t.ink, 18.0)
+            v.spacer("mk-sp", .Fill, .Hug)
+            mono(mut v, "${format_clock(s.mock_left)} left", if s.mock_left == 0 { t.red } else if s.mock_left <= 300 { t.amber } else { t.accent }, 20.0)
+        }
+        v.row("mk-slots", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            let label_a = if s.mock_done_a { "Problem 1 ✓" } else { "Problem 1" }
+            let label_b = if s.mock_done_b { "Problem 2 ✓" } else { "Problem 2" }
+            button(mut v, t, "slot0", label_a, s.mock_slot == 0, .MockSlot(0))
+            button(mut v, t, "slot1", label_b, s.mock_slot == 1, .MockSlot(1))
+            v.spacer("mks-sp", .Fill, .Hug)
+            button(mut v, t, "mk-exit", "Exit mock", false, .Back)
+        }
+        let target_id = if s.mock_slot == 0 { s.mock_a } else { s.mock_b }
+        let mask = if s.mock_slot == 0 { s.mock_checks_a } else { s.mock_checks_b }
+        let recorded = if s.mock_slot == 0 { s.mock_done_a } else { s.mock_done_b }
+        if card_index(s.lib, target_id) is .Some(ci) {
+            let c = s.lib.cards[ci]
+            v.col("mk-prob", ui.Box { gap: 7.0, style: sub_st }) { mut v =>
+                v.row("mkp-top", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    bold_text(mut v, c.title, t.ink, 17.0)
+                    if c.level != "" {
+                        let lc = level_color(c.level, t)
+                        pill(mut v, "mk-lvl", c.level, lc, ui.Color.mix_srgb(t.bg, lc, 0.16), ui.Color.mix_srgb(t.bg, lc, 0.38), 11.0, false)
+                    }
+                    if recorded {
+                        pill(mut v, "mk-rec", "Recorded", t.green, ui.Color.mix_srgb(t.bg, t.green, 0.15), ui.Color.mix_srgb(t.bg, t.green, 0.35), 11.0, false)
+                    }
+                    v.spacer("mkp-sp", .Fill, .Hug)
+                    button(mut v, t, "mk-open", "LeetCode", false, .Visit(ci))
+                }
+                if c.topic != "" { mono(mut v, c.topic, t.dim, 12.0) }
+            }
+            v.col("mk-checklist", ui.Box { gap: 6.0, style: sub_st }) { mut v =>
+                mono(mut v, "INTERVIEW CHECKLIST", t.dim, 11.0)
+                for bit in 0..5u64 {
+                    let checked = (mask & (1u64 << bit)) != 0
+                    let mark = if checked { "[x] " } else { "[ ] " }
+                    button(mut v, t, "chk$bit", "$mark${MOCK_CHECKS[bit]}", checked, .MockCheck(bit))
+                }
+            }
+            v.col("mk-log", ui.Box { gap: 8.0 }) { mut v =>
+                mono(mut v, "RECORD MOCK ATTEMPT", t.dim, 11.0)
+                v.row("mk-flags", ui.Box { gap: 8.0 }) { mut v =>
+                    button(mut v, t, "mk-hint", if s.mock_hint { "Hint used" } else { "No hint" }, s.mock_hint, .MockHint)
+                    button(mut v, t, "mk-sol", if s.mock_solution { "Read solution" } else { "No solution" }, s.mock_solution, .MockSolution)
+                }
+                v.field("mk-mins", "Minutes spent (blank = elapsed)", s.mock_minutes, spec, { move value => .MockMinutes(move value) })
+                v.field("mk-pat", "Pattern / takeaway note", s.mock_pattern, spec, { move value => .MockPattern(move value) })
+                v.row("mk-act", ui.Box { gap: 8.0 }) { mut v =>
+                    button(mut v, t, "mk-save", "Record problem ${s.mock_slot + 1}  (Ctrl+Enter)", true, .MockRecord)
+                }
+            }
+        }
+    }
+}
+
 // ─── Main Column (Shared across all 3 Layouts) ──────────────────────────────
 
 fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cockpit_mode: bool) {
@@ -1117,7 +1199,7 @@ fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cock
         v.row("heading", ui.Box { align: .Center, gap: 9.0 }) { mut v =>
             if !list { button(mut v, t, "back", "Back", false, .Back) }
             else if !full && !cockpit_mode { button(mut v, t, "menu", "Menu", false, .Help) }
-            bold_text(mut v, if s.screen == "help" { "Shortcuts" } else if s.screen == "drill" { "Pattern drill" } else { PAGES[s.page] }, t.ink, 22.0)
+            bold_text(mut v, if s.screen == "help" { "Shortcuts" } else if s.screen == "drill" { "Pattern drill" } else if s.screen == "mock" { "Mock interview" } else { PAGES[s.page] }, t.ink, 22.0)
             if list && (s.page == PAGE_PRACTICE || s.page == PAGE_COMPANIES) {
                 pill(mut v, "meta", "Problems: ${s.rows.len()} · Unsolved first", t.dim, t.panel, t.border, 11.5, true)
             }
@@ -1166,6 +1248,7 @@ fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cock
                 else if s.screen == "attempt" { attempt_form(s, mut v) }
                 else if s.screen == "check" { check_screen(s, mut v) }
                 else if s.screen == "drill" { drill_screen(s, mut v) }
+                else if s.screen == "mock" { mock_screen(s, mut v) }
                 else if s.screen == "detail" { detail(s, mut v) }
                 else if s.page == PAGE_ACTIVITY { activity(s, mut v) }
                 else { queue(s, mut v, split_mode) }
@@ -1187,6 +1270,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'l' }, cmd, .CycleLayout)
     v.key(.Char { ch: 'e' }, cmd, .ToggleExam)
     v.key(.Char { ch: 'd' }, cmd, .StartDrill)
+    v.key(.Char { ch: 'm' }, cmd, .StartMock)
     v.key(.F { n: 1 }, ui.Mods {}, .Help)
     v.key(.Escape, ui.Mods {}, .Back)
     for i in 0..PAGE_COUNT { v.key(.Char { ch: 49u32 + i.to_u32() }, cmd, .Page(i)) }
@@ -1204,6 +1288,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     }
     if s.screen == "new" { v.key(.Enter, cmd, .Create) }
     if s.screen == "attempt" { v.key(.Enter, cmd, .Commit) }
+    if s.screen == "mock" { v.key(.Enter, cmd, .MockRecord) }
     if s.screen == "drill" && s.drill_pos < s.drill_queue.len() {
         if !s.drill_flipped {
             v.key(.Char { ch: ' ' }, ui.Mods {}, .DrillFlip)
