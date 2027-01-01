@@ -294,6 +294,31 @@ fn action(c: Card, i: u64, t: Palette, primary: bool, mut v: ui.View<Msg>) {
     }
 }
 
+fn problem_timer_bar(s: State, mut v: ui.View<Msg>, show_problem: bool) {
+    if s.timer_card == 0 { return }
+    let t = s.t
+    let nudge = timer_nudge(s.timer_secs)
+    let tone = if nudge { t.amber } else { t.accent }
+    let bar_st = v.style(ui.Style {
+        bg: .Some(ui.Color.mix_srgb(t.bg, tone, 0.14)),
+        border_w: 1.0,
+        border: .Some(ui.Color.mix_srgb(t.bg, tone, 0.45)),
+        radius: 8.0,
+        pad: ui.Insets.xy(11.0, 7.0)
+    })
+    v.row("problem-timer", ui.Box { gap: 8.0, align: .Center, style: bar_st }) { mut v =>
+        mono(mut v, "TIMER ${format_clock(s.timer_secs)}", tone, 12.5)
+        if show_problem && card_index(s.lib, s.timer_card) is .Some(ti) {
+            button(mut v, t, "timer-open", s.lib.cards[ti].title, false, .Select(ti))
+        }
+        if nudge {
+            pill(mut v, "timer-nudge", "45m+ · Take a hint now", t.contrast, t.amber, t.amber, 11.5, false)
+        }
+        v.spacer("tm-sp", .Fill, .Hug)
+        button(mut v, t, "timer-stop", "Stop", false, .StopTimer)
+    }
+}
+
 // ─── Problem Detail / Live Inspector (Full & Split Pane) ────────────────────
 
 fn detail_body(s: State, i: u64, mut v: ui.View<Msg>, inspector: bool) {
@@ -337,6 +362,9 @@ fn detail_body(s: State, i: u64, mut v: ui.View<Msg>, inspector: bool) {
         if c.kind == "Topic" {
             button(mut v, t, "check", "Done-when check", false, .Check(i))
         }
+    }
+    if c.kind == "Problem" && s.timer_card == c.id {
+        problem_timer_bar(s, mut v, false)
     }
 
     // SM-2 Review Status Card (for Problems & Topics)
@@ -850,6 +878,10 @@ fn attempt_form(s: State, mut v: ui.View<Msg>) {
     v.col("attempt-card", ui.Box { gap: 11.0, style: card_st }) { mut v =>
         bold_text(mut v, if s.redo_log { "Log redo" } else { "Log solve" }, t.ink, 18.0)
         text(mut v, c.title, t.dim, 13.5)
+        if s.timer_card == c.id {
+            let nudge = if timer_nudge(s.timer_secs) { " · Take a hint now" } else { "" }
+            mono(mut v, "Timer: ${format_clock(s.timer_secs)}$nudge", if timer_nudge(s.timer_secs) { t.amber } else { t.accent }, 12.0)
+        }
         text(mut v, "Minutes spent", t.dim, 13.0)
         v.field("minutes", "25", s.minutes, spec, { move value => .Minutes(move value) })
         v.row("flags", ui.Box { gap: 8.0 }) { mut v =>
@@ -942,6 +974,11 @@ fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cock
         if s.status != "" {
             pill(mut v, "status", s.status, t.accent,
                 ui.Color.mix_srgb(t.bg, t.accent, 0.14), ui.Color.mix_srgb(t.bg, t.accent, 0.42), 12.5, false)
+        }
+        let timer_inline = (s.screen == "detail" || s.screen == "attempt") &&
+            s.selected < s.lib.cards.len() && s.lib.cards[s.selected].id == s.timer_card
+        if s.timer_card != 0 && !timer_inline {
+            problem_timer_bar(s, mut v, true)
         }
 
         v.scroll("${s.page}-${s.screen}-${s.offset}", ui.Box { h: .Fill }) { mut v =>

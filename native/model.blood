@@ -23,7 +23,7 @@ pub enum Msg {
     Advance(u64), Grade(u64,i64), Note(str), Save, Visit(u64), Filter, SetFilter(u64),
     Difficulty, SetDifficulty(u64), Target(str), Company(str), Offset(u64),
     Layout(u64), CycleLayout, Log(u64), Minutes(str), Hint, Solution, Pattern(str),
-    Commit, RedoOk(u64), RedoFail(u64), Check(u64), Pass, Fail, Tick
+    Commit, RedoOk(u64), RedoFail(u64), Check(u64), Pass, Fail, Tick, TimerTick(u64), StopTimer
 }
 
 pub struct Item {
@@ -65,6 +65,10 @@ pub struct State {
     check_b: i64 = 0
     check_started: u64 = 0
     check_left: u64 = 0
+    timer_card: i64 = 0
+    timer_started: u64 = 0
+    timer_secs: u64 = 0
+    timer_gen: u64 = 0
     start: i64 = DEFAULT_START
     daily: u64 = 1
 }

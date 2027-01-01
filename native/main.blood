@@ -88,11 +88,15 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
         .Log(i) => {
             s.selected = i
             s.note = s.lib.cards[i].note.clone()
-            s.minutes = ""
+            let cid = s.lib.cards[i].id
+            if s.timer_card == cid {
+                s.timer_secs = timer_elapsed_secs(s.timer_started, std.sys.Clock.now())
+            }
+            s.minutes = prefill_minutes(s.timer_card, cid, s.timer_secs)
             s.hint = false
             s.solution = false
             s.pattern = ""
-            s.redo_log = redo_due(s.lib, s.lib.cards[i].id, s.day)
+            s.redo_log = redo_due(s.lib, cid, s.day)
             s.screen = "attempt"
             cmds.focus(main_key(s.layout).child("${s.page}-attempt-${s.offset}").child("content").child("attempt-card").child("minutes"))
             return
@@ -105,14 +109,26 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             if s.selected >= s.lib.cards.len() { return }
             let mins = if s.minutes.trim() == "" { 0 } else { (std.num.parse_i64(s.minutes.trim()) ?? -1) }
             if mins < 0 { s.status = "Minutes must be a whole number."; return }
+            let cid = s.lib.cards[s.selected].id
             apply_attempt(s.lib.cards[s.selected], s.day, mins, s.hint, s.solution, s.pattern.clone(), s.redo_log)?
+            if s.timer_card == cid {
+                s.timer_card = 0
+                s.timer_started = 0
+                s.timer_secs = 0
+                s.timer_gen += 1
+            }
             s.screen = "list"
             s.status = if s.redo_log { "Redo saved." } else { "Solve logged." }
         }
         .RedoOk(i) => {
             s.selected = i
             s.redo_log = true
-            s.minutes = ""; s.hint = false; s.solution = false; s.pattern = ""
+            let cid = s.lib.cards[i].id
+            if s.timer_card == cid {
+                s.timer_secs = timer_elapsed_secs(s.timer_started, std.sys.Clock.now())
+            }
+            s.minutes = prefill_minutes(s.timer_card, cid, s.timer_secs)
+            s.hint = false; s.solution = false; s.pattern = ""
             s.screen = "attempt"
             return
         }
@@ -141,6 +157,19 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             let elapsed = (std.sys.Clock.now() - s.check_started) / 1000000000
             s.check_left = if elapsed >= CHECK_SECS { 0 } else { CHECK_SECS - elapsed }
             if s.check_left > 0 { cmds.after(std.time.seconds(1), .Tick) }
+            return
+        }
+        .TimerTick(gen) => {
+            if s.timer_card == 0 || gen != s.timer_gen { return }
+            s.timer_secs = timer_elapsed_secs(s.timer_started, std.sys.Clock.now())
+            cmds.after(std.time.seconds(1), .TimerTick(gen))
+            return
+        }
+        .StopTimer => {
+            s.timer_card = 0
+            s.timer_started = 0
+            s.timer_secs = 0
+            s.timer_gen += 1
             return
         }
         .Pass => {
@@ -225,6 +254,13 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             let c = s.lib.cards[i]
             let url = if c.kind == "Problem" { "https://leetcode.com/problems/${c.link}/" } else { c.link.clone() }
             if !url.starts_with("https://") { s.status = "Invalid link."; return }
+            if c.kind == "Problem" && s.timer_card != c.id {
+                s.timer_card = c.id
+                s.timer_started = std.sys.Clock.now()
+                s.timer_secs = 0
+                s.timer_gen += 1
+                cmds.after(std.time.seconds(1), .TimerTick(s.timer_gen))
+            }
             let cmd = std.sys.argv_command(["xdg-open",move url])
             let opened: Option<std.sys.Output> = try std.sys.Process.run(cmd)
             if opened.is_none() { s.status = "Could not open the link with xdg-open." }

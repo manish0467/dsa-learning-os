@@ -3,6 +3,35 @@ namespace dsaos
 pub const ROADMAP: str = "Roadmap v4"
 pub const DEFAULT_START: i64 = 20878
 pub const CHECK_SECS: u64 = 25 * 60
+pub const PROBLEM_NUDGE_SECS: u64 = 45 * 60
+
+pub fn timer_elapsed_secs(started_ns: u64, now_ns: u64) -> u64 {
+    if started_ns == 0 || now_ns <= started_ns { return 0 }
+    (now_ns - started_ns) / 1000000000
+}
+
+pub fn timer_minutes(elapsed_secs: u64) -> u64 {
+    if elapsed_secs == 0 { return 0 }
+    std.num.max(1u64, (elapsed_secs + 30) / 60)
+}
+
+pub fn timer_nudge(elapsed_secs: u64) -> bool {
+    elapsed_secs >= PROBLEM_NUDGE_SECS
+}
+
+pub fn format_clock(secs: u64) -> str {
+    let m = secs / 60
+    let s = secs % 60
+    let pm = if m < 10 { "0" } else { "" }
+    let ps = if s < 10 { "0" } else { "" }
+    "$pm$m:$ps$s"
+}
+
+pub fn prefill_minutes(timer_card: i64, card_id: i64, elapsed_secs: u64) -> str {
+    if timer_card == 0 || timer_card != card_id { return "" }
+    let m = timer_minutes(elapsed_secs)
+    if m > 0 { "$m" } else { "" }
+}
 
 pub struct CfRow {
     contest_id: i64
@@ -279,4 +308,26 @@ test "Codeforces rating JSON keeps contest history" {
         assert latest_rating(lib) == 1520
         assert get_text("cf_handle", "") == "tourist"
     }
+}
+
+test "problem timer tracks elapsed time, 45-minute hint nudge, and attempt prefill" {
+    assert timer_elapsed_secs(0, 5000000000) == 0
+    assert timer_elapsed_secs(5000000000, 4000000000) == 0
+    assert timer_elapsed_secs(1000000000, 61000000000) == 60
+    assert format_clock(0) == "00:00"
+    assert format_clock(65) == "01:05"
+    assert format_clock(2700) == "45:00"
+    assert !timer_nudge(2699)
+    assert timer_nudge(2700)
+    assert timer_nudge(3600)
+    assert timer_minutes(0) == 0
+    assert timer_minutes(15) == 1
+    assert timer_minutes(89) == 1
+    assert timer_minutes(90) == 2
+    assert timer_minutes(2700) == 45
+    assert prefill_minutes(0, 7, 1200) == ""
+    assert prefill_minutes(5, 7, 1200) == ""
+    assert prefill_minutes(7, 7, 0) == ""
+    assert prefill_minutes(7, 7, 1200) == "20"
+    assert prefill_minutes(7, 7, 2700) == "45"
 }

@@ -2,7 +2,7 @@
 
 ![Practice queue with two example targets in the native Linux app](preview.png)
 
-`dsaos` is an early native desktop version for Omarchy. The window opens on **Today**: due redos first, then this week's unsolved **Roadmap v4** problems. Open **Practice**, select a title to see the problem, then choose **LeetCode** to open it in your browser. **Log solve** opens a keyboard-first attempt form (minutes, hint, solution, pattern). A clean solve still schedules a review for tomorrow. Study notes save as you type.
+`dsaos` is an early native desktop version for Omarchy. The window opens on **Today**: due redos first, then this week's unsolved **Roadmap v4** problems. Open **Practice**, select a title to see the problem, then choose **LeetCode** to open it in your browser and start the problem timer (with a 45-minute "Take a hint now" nudge). **Log solve** opens a keyboard-first attempt form (minutes prefilled from the timer, hint, solution, pattern). A clean solve still schedules a review for tomorrow. Study notes save as you type.
 
 The executable uses Blood's `ui.app` and `sql.sqlite` packages. It runs locally with no account, web server, Node.js runtime or background sync.
 
@@ -73,7 +73,7 @@ native/dsaos cf tourist
 | `F1` | Show shortcuts and pages |
 | `Ctrl+Q`, `Ctrl+W` | Quit |
 
-On a problem, **Log solve** (or `Ctrl+Enter` while it is unsolved) opens the attempt form. Toggle **Hint used** and **Read solution**, enter minutes and a short pattern, then `Ctrl+Enter` to save. **Undo solve** still clears the solve. An attempt that used a hint or the solution schedules a redo in 3 days, then 7, then 21 after each clean redo. A missed redo resets to 3 days. Due redos appear on Today and Review. Topic review still uses SM-2.
+On a problem, **LeetCode** opens the problem URL and starts a live problem timer (elapsed `MM:SS`, a **Take a hint now** nudge at 45 minutes, and automatic minutes prefill in the attempt form). **Log solve** (or `Ctrl+Enter` while it is unsolved) opens the attempt form. Toggle **Hint used** and **Read solution**, enter minutes and a short pattern, then `Ctrl+Enter` to save. **Undo solve** still clears the solve. An attempt that used a hint or the solution schedules a redo in 3 days, then 7, then 21 after each clean redo. A missed redo resets to 3 days. Due redos appear on Today and Review. Topic review still uses SM-2.
 
 On a topic, **Done-when check** picks two unsolved Medium problems whose topic tag matches, starts a 25-minute timer, and records pass or fail. Pass marks the topic Done.
 
@@ -82,7 +82,7 @@ On a topic, **Done-when check** picks two unsolved Medium problems whose topic t
 | Area | Native now | Remaining web features |
 | --- | --- | --- |
 | Today | Default page, roadmap week from the start date, due redos, daily new-problem cap | Web dashboard widgets |
-| Practice | Search, difficulty and status filters, stars, notes, attempt log, solve and undo | LeetCode sync, editing and deletion |
+| Practice | Search, difficulty and status filters, stars, notes, problem timer with 45m hint nudge, attempt log, solve and undo | LeetCode sync, editing and deletion |
 | Companies | CSV merge, target selection, per-company progress, ranked practice | Time windows, snapshot dates, list replacement and removal |
 | Review | Due queue, redo ladder, four recall grades, spaced scheduling | Full rating controls and weekly history |
 | Topics and tech stack | Create, cycle stages, write notes, 25-minute done-when check | Drag-and-drop board, explicit problem links, projects and attachments |
