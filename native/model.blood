@@ -31,7 +31,7 @@ pub enum Msg {
     OpenCfQueue, CfTag(str), CfSync, CfSelect(u64), CfMove(i64), CfOpen(u64), CfOffset(u64),
     OpenContest, ContestPlatform(u64), ContestDate(str), ContestName(str),
     ContestSolved(str), ContestRank(str), ContestDelta(str), ContestUnsolved(str),
-    ContestSave, UpsolveDone(i64), OpenUrl(str)
+    ContestSave, UpsolveDone(i64), OpenUrl(str), ExportJson
 }
 
 pub struct Item {

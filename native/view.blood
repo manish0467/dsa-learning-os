@@ -687,6 +687,7 @@ fn activity(s: State, mut v: ui.View<Msg>) {
         button(mut v, t, "open-weekly", "Weekly review  Ctrl+K", true, .OpenWeekly)
         button(mut v, t, "open-cfq", "CF practice queue  Ctrl+P", false, .OpenCfQueue)
         button(mut v, t, "open-ct", "Log contest  Ctrl+O", false, .OpenContest)
+        button(mut v, t, "export-json", "Export JSON", false, .ExportJson)
     }
     v.col("heatmap-card", ui.Box { gap: 10.0, style: card_st }) { mut v =>
         bold_text(mut v, "Last 12 weeks", t.ink, 15.0)

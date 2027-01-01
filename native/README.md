@@ -56,9 +56,10 @@ native/dsaos status
 native/dsaos import "Example Company" /absolute/path/to/questions.csv
 native/dsaos cf tourist
 native/dsaos cf-sync
+native/dsaos export [path.json]
 ```
 
-`dsaos cf HANDLE` fetches `https://codeforces.com/api/user.rating?handle=…` and `https://codeforces.com/api/user.status?handle=…` with `curl`, stores contest rating history, solved (`OK`) problems (contestId, index, name, rating, tags) and handle in prefs, and prints the latest rating and solved count. `dsaos cf-sync` (or **Sync problemset** inside **CF practice queue**, `Ctrl+P`) caches `https://codeforces.com/api/problemset.problems` locally, refreshing at most once per day, and suggests unsolved problems rated +100 to +300 above your rating (800–1000 for newbie/unrated), filterable by tag and opened in your browser on `Enter`.
+`dsaos cf HANDLE` fetches `https://codeforces.com/api/user.rating?handle=…` and `https://codeforces.com/api/user.status?handle=…` with `curl`, stores contest rating history, solved (`OK`) problems (contestId, index, name, rating, tags) and handle in prefs, and prints the latest rating and solved count. `dsaos cf-sync` (or **Sync problemset** inside **CF practice queue**, `Ctrl+P`) caches `https://codeforces.com/api/problemset.problems` locally, refreshing at most once per day, and suggests unsolved problems rated +100 to +300 above your rating (800–1000 for newbie/unrated), filterable by tag and opened in your browser on `Enter`. `dsaos export` prints all workspace tables as formatted JSON (or writes to `path.json` when given; **Activity → Export JSON** writes to `~/Documents/dsaos/dsaos-export-YYYYMMDD.json`).
 
 ## Shortcuts
 
@@ -102,7 +103,7 @@ On a topic, **Done-when check** picks two unsolved Medium problems whose topic t
 | Topics and tech stack | Create, cycle stages, write notes, 25-minute done-when check, 45-minute mock interview (`Ctrl+M`), weak-topic alert banner | Drag-and-drop board, explicit problem links, projects and attachments |
 | Library | Starter links, add links, search and star | Full catalog, fuzzy search and view preferences |
 | Activity | Solve streak, 12-week heatmap (attempt-backed stats only), weak-topic diagnostics panel (<60% clean flagged), weekly review (`Ctrl+K`) with Markdown export, contest log (`Ctrl+O`), Codeforces rating history + solved sync + practice queue (`Ctrl+P`) | Year view |
-| Data | Dedicated local SQLite file with additive migrations and automatic daily backups (newest 14 kept) | Safe migration of existing web data |
+| Data | Dedicated local SQLite file with additive migrations, automatic daily backups (newest 14 kept), and full JSON export (`dsaos export`) | Safe migration of existing web data |
 
 Use the [web app](../README.md#getting-started-web) for features still in progress. Changes in one workspace do not appear in the other.
 

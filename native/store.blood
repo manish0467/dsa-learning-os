@@ -2,7 +2,7 @@ namespace dsaos
 
 // `kind` separates the four libraries. An imported problem and a manual entry
 // share a card when their LeetCode slugs match.
-@derive(sql.Row)
+@derive(sql.Row, std.Json)
 pub struct Card {
     id: i64
     kind: str
@@ -20,7 +20,13 @@ pub struct Card {
     reps: i64
 }
 
-@derive(sql.Row)
+@derive(sql.Row, std.Json)
+pub struct Target {
+    company: str
+    active: i64
+}
+
+@derive(sql.Row, std.Json)
 pub struct Entry {
     card: i64
     company: str
@@ -28,14 +34,14 @@ pub struct Entry {
     active: i64
 }
 
-@derive(sql.Row)
+@derive(sql.Row, std.Json)
 pub struct Activity {
     day: i64
     card: i64
     grade: i64
 }
 
-@derive(sql.Row)
+@derive(sql.Row, std.Json)
 pub struct Attempt {
     id: i64
     card: i64
@@ -48,14 +54,14 @@ pub struct Attempt {
     mock: i64
 }
 
-@derive(sql.Row)
+@derive(sql.Row, std.Json)
 pub struct Redo {
     card: i64
     due: i64
     step: i64
 }
 
-@derive(sql.Row)
+@derive(sql.Row, std.Json)
 pub struct Rating {
     handle: str
     contest_id: i64
@@ -64,7 +70,7 @@ pub struct Rating {
     at: i64
 }
 
-@derive(sql.Row)
+@derive(sql.Row, std.Json)
 pub struct CheckRun {
     id: i64
     topic: i64
@@ -74,7 +80,7 @@ pub struct CheckRun {
     passed: i64
 }
 
-@derive(sql.Row)
+@derive(sql.Row, std.Json)
 pub struct PatternDrill {
     card: i64
     due: i64
@@ -82,7 +88,7 @@ pub struct PatternDrill {
     reps: i64
 }
 
-@derive(sql.Row)
+@derive(sql.Row, std.Json)
 pub struct CfSolved {
     handle: str
     contest_id: i64
@@ -93,7 +99,7 @@ pub struct CfSolved {
     verdict: str
 }
 
-@derive(sql.Row)
+@derive(sql.Row, std.Json)
 pub struct CfProblem {
     contest_id: i64
     idx: str
@@ -102,7 +108,7 @@ pub struct CfProblem {
     tags: str
 }
 
-@derive(sql.Row)
+@derive(sql.Row, std.Json)
 pub struct Contest {
     id: i64
     day: i64
@@ -113,7 +119,7 @@ pub struct Contest {
     rating_delta: i64
 }
 
-@derive(sql.Row)
+@derive(sql.Row, std.Json)
 pub struct Upsolve {
     id: i64
     contest_id: i64
@@ -124,10 +130,37 @@ pub struct Upsolve {
     day: i64
 }
 
-@derive(sql.Row)
-struct TextPref {
+@derive(sql.Row, std.Json)
+pub struct IntPref {
+    k: str
+    v: i64
+}
+
+@derive(sql.Row, std.Json)
+pub struct TextPref {
     k: str
     v: str
+}
+
+@derive(std.Json)
+pub struct WorkspaceExport {
+    exported_day: i64
+    exported_date: str
+    cards: Vec<Card>
+    targets: Vec<Target>
+    entries: Vec<Entry>
+    events: Vec<Activity>
+    attempts: Vec<Attempt>
+    redos: Vec<Redo>
+    checks: Vec<CheckRun>
+    pattern_drills: Vec<PatternDrill>
+    cf_ratings: Vec<Rating>
+    cf_solved: Vec<CfSolved>
+    cf_problems: Vec<CfProblem>
+    contests: Vec<Contest>
+    upsolves: Vec<Upsolve>
+    prefs: Vec<IntPref>
+    prefs_text: Vec<TextPref>
 }
 
 pub struct Library {
@@ -394,6 +427,42 @@ pub fn ensure_daily_backup(dir: str, day: i64) -> bool needs { sql.sqlite.Sqlite
     true
 }
 
+pub fn export_workspace_json(day: i64) -> str needs { sql.Db } fails { sql.Error } {
+    let lib = load()?
+    let targets = sql"SELECT company, active FROM targets ORDER BY company".query_as<Target>()?
+    let prefs = sql"SELECT k, v FROM prefs ORDER BY k".query_as<IntPref>()?
+    let prefs_text = sql"SELECT k, v FROM prefs_text ORDER BY k".query_as<TextPref>()?
+    let payload = WorkspaceExport {
+        exported_day: day
+        exported_date: format_ymd(day)
+        cards: move lib.cards
+        targets: move targets
+        entries: move lib.entries
+        events: move lib.events
+        attempts: move lib.attempts
+        redos: move lib.redos
+        checks: move lib.checks
+        pattern_drills: move lib.drills
+        cf_ratings: move lib.ratings
+        cf_solved: move lib.cf_solved
+        cf_problems: move lib.cf_problems
+        contests: move lib.contests
+        upsolves: move lib.upsolves
+        prefs: move prefs
+        prefs_text: move prefs_text
+    }
+    std.json.encode_pretty(payload)
+}
+
+pub fn export_json_file(home: str, day: i64) -> str needs { sql.Db, std.sys.Fs } fails { sql.Error, std.sys.IoError } {
+    let dir = "$home/Documents/dsaos"
+    std.sys.Fs.make_dir_all(dir)?
+    let path = "$dir/dsaos-export-${format_yyyymmdd(day)}.json"
+    let json = export_workspace_json(day)?
+    std.sys.write_text(path, "$json\n")?
+    move path
+}
+
 test "cards stay unique by kind and URL" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory } {
         setup()?
@@ -516,5 +585,43 @@ test "daily backup formats dates, creates once per day, and retains newest 14" {
         provide { sql.sqlite.Open("$bdir/workspace-20270301.db", .{}) } {
             assert sql"SELECT count(*) FROM cards".scalar<i64>()? == 1
         }
+    }
+}
+
+test "JSON export includes all workspace tables and produces valid JSON" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        setup()?
+        let cid = add("Problem", "Two Sum", "two-sum", "W01 Arrays", "Easy")?
+        let _ = sql"INSERT INTO targets(company,active) VALUES('Acme',1)".exec()?
+        let _ = sql"INSERT INTO entries(card,company,frequency) VALUES($cid,'Acme',90.0)".exec()?
+        let _ = sql"INSERT INTO events(day,card,grade) VALUES(20878,$cid,-1)".exec()?
+        let _ = sql"INSERT INTO attempts(card,day,minutes,hint,solution,pattern,kind,mock) VALUES($cid,20878,12,0,0,'hash map','solve',0)".exec()?
+        let _ = sql"INSERT INTO redos(card,due,step) VALUES($cid,20881,1)".exec()?
+        let _ = sql"INSERT INTO pattern_drills(card,due,interval,reps) VALUES($cid,20879,1,1)".exec()?
+        let _ = sql"INSERT INTO cf_ratings(handle,contest_id,name,rating,at) VALUES('alice',1,'R1',1200,10)".exec()?
+        let _ = sql"INSERT INTO cf_solved(handle,contest_id,idx,name,rating,tags,verdict) VALUES('alice',1,'A','P1',800,'math','OK')".exec()?
+        let _ = sql"INSERT INTO cf_problems(contest_id,idx,name,rating,tags) VALUES(2,'B','P2',1300,'dp')".exec()?
+        let _ = sql"INSERT INTO contests(day,platform,name,solved,rank,rating_delta) VALUES(20878,'LeetCode','WC 430',3,500,25)".exec()?
+        let _ = sql"INSERT INTO upsolves(contest_id,platform,title,link,done,day) VALUES(1,'LeetCode','Q4','',0,0)".exec()?
+
+        let raw = export_workspace_json(20878)?
+        let cur = std.json.Cursor.new(std.bytes.of_str(raw))
+        assert cur.field("exported_date")?.as_str()? == "2027-03-01"
+        let keys = [
+            "cards", "targets", "entries", "events", "attempts", "redos",
+            "pattern_drills", "cf_ratings", "cf_solved", "cf_problems",
+            "contests", "upsolves", "prefs", "prefs_text"
+        ]
+        for k in keys {
+            let arr = cur.field(k)?
+            assert arr.next_elem()?.is_some()
+        }
+
+        let td = std.r#test.TempDir.with_prefix("dsaos-json-")?
+        defer { let _ = try td.close() }
+        let path = export_json_file(td.path(), 20878)?
+        assert std.sys.Fs.exists(path)?
+        let saved = std.sys.Fs.read_text(path)?
+        assert saved.contains("\"exported_date\": \"2027-03-01\"")
     }
 }
