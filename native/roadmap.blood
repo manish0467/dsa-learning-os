@@ -174,6 +174,9 @@ pub fn apply_attempt(c: Card, day: i64, minutes: i64, hint: bool, solution: bool
         return
     }
     if c.solved == 0 { solve(c, day)? }
+    else {
+        let _ = sql"INSERT OR IGNORE INTO events VALUES($day,${c.id},-1)".exec()?
+    }
     if hint || solution {
         schedule_redo(c.id, day, 1)?
         let _ = sql"UPDATE cards SET due=0 WHERE id=${c.id}".exec()?

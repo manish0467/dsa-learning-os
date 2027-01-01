@@ -280,9 +280,9 @@ fn filter_bar(s: State, mut v: ui.View<Msg>, compact: bool) {
 
 // ─── Card Action Button ─────────────────────────────────────────────────────
 
-fn action(c: Card, i: u64, t: Palette, primary: bool, mut v: ui.View<Msg>) {
+fn action(lib: Library, c: Card, i: u64, t: Palette, primary: bool, mut v: ui.View<Msg>) {
     if c.kind == "Problem" {
-        if c.solved > 0 {
+        if c.solved > 0 && !solved_on_lc_only(lib, c) {
             button(mut v, t, "solve", "Undo solve", primary, .Solve(i))
         } else {
             button(mut v, t, "solve", "Log solve", primary, .Log(i))
@@ -340,7 +340,10 @@ fn detail_body(s: State, i: u64, mut v: ui.View<Msg>, inspector: bool) {
             let lc = level_color(c.level, t)
             pill(mut v, "lvl", c.level, lc, ui.Color.mix_srgb(t.bg, lc, 0.16), ui.Color.mix_srgb(t.bg, lc, 0.38), 11.5, false)
         }
-        if c.solved > 0 {
+        if solved_on_lc_only(s.lib, c) {
+            pill(mut v, "lc-only", "solved on LC, no attempt logged", t.amber,
+                ui.Color.mix_srgb(t.bg, t.amber, 0.16), ui.Color.mix_srgb(t.bg, t.amber, 0.42), 11.0, false)
+        } else if c.solved > 0 {
             pill(mut v, "slv", "Solved", t.green, ui.Color.mix_srgb(t.bg, t.green, 0.15), ui.Color.mix_srgb(t.bg, t.green, 0.35), 11.5, false)
         }
         v.spacer("dt-sp", .Fill, .Hug)
@@ -353,7 +356,7 @@ fn detail_body(s: State, i: u64, mut v: ui.View<Msg>, inspector: bool) {
 
     // Primary actions
     v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
-        action(c, i, t, true, mut v)
+        action(s.lib, c, i, t, true, mut v)
         if c.kind == "Problem" {
             button(mut v, t, "visit", "LeetCode", false, .Visit(i))
             button(mut v, t, "sketch", "Sketch  Ctrl+B", false, .OpenSketch(i))
@@ -753,6 +756,15 @@ fn activity(s: State, mut v: ui.View<Msg>) {
             }
         }
     }
+    v.col("lc-card", ui.Box { gap: 6.0, style: card_st }) { mut v =>
+        bold_text(mut v, "LeetCode public sync", t.ink, 15.0)
+        if s.lib.lc_username == "" {
+            text(mut v, "Run dsaos lc USERNAME to sync public LeetCode stats and mark matching Roadmap v4 cards without creating attempts.", t.dim, 13.0)
+        } else {
+            mono(mut v, "${s.lib.lc_username} · ${s.lib.lc_total_solved} total AC · ${s.lib.lc_solved.len()} recent synced", t.ink, 13.0)
+            text(mut v, "Synced Roadmap v4 cards without an attempt show \"solved on LC, no attempt logged\" until you log a real attempt.", t.dim, 12.0)
+        }
+    }
     v.col("cf-card", ui.Box { gap: 8.0, style: card_st }) { mut v =>
         v.row("cf-head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
             bold_text(mut v, "Codeforces", t.ink, 15.0)
@@ -1004,8 +1016,12 @@ fn queue(s: State, mut v: ui.View<Msg>, split_mode: bool) {
                     bold_text(mut v, "$prefix${c.title}", t.ink, 17.5)
                 } else {
                     v.row("title-line", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                        text(mut v, "$prefix${c.title}", if r.done { t.green } else { t.ink }, 14.5)
-                        if !split_mode && wide && c.topic != "" {
+                        let lc_only = solved_on_lc_only(s.lib, c)
+                        text(mut v, "$prefix${c.title}", if lc_only { t.amber } else if r.done { t.green } else { t.ink }, 14.5)
+                        if lc_only {
+                            pill(mut v, "lco", "solved on LC, no attempt logged", t.amber,
+                                ui.Color.mix_srgb(t.bg, t.amber, 0.14), ui.Color.mix_srgb(t.bg, t.amber, 0.38), 10.5, false)
+                        } else if !split_mode && wide && c.topic != "" {
                             pill(mut v, "tp", c.topic, t.dim, t.bg, t.border, 11.0, false)
                         }
                     }
@@ -1040,7 +1056,7 @@ fn queue(s: State, mut v: ui.View<Msg>, split_mode: bool) {
             } else if s.page == PAGE_TODAY && due(c, s.day) && (c.kind == "Topic" || is_consolidation_week(roadmap_week(s.day, s.start), s.consolidation)) {
                 button(mut v, t, "review", "Review", next, .Select(i))
             }
-            else { action(c, i, t, next, mut v) }
+            else { action(s.lib, c, i, t, next, mut v) }
         }
     }
     if show_upsolves && s.offset == 0 && !upsolve_inserted && !upsolves.is_empty() {
@@ -1767,7 +1783,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     if s.screen == "detail" {
         v.key(.Char { ch: 's' }, cmd, .Save)
         if s.selected < s.lib.cards.len() && s.lib.cards[s.selected].kind == "Problem" {
-            if s.lib.cards[s.selected].solved == 0 { v.key(.Enter, cmd, .Log(s.selected)) }
+            let cur = s.lib.cards[s.selected]
+            if cur.solved == 0 || solved_on_lc_only(s.lib, cur) { v.key(.Enter, cmd, .Log(s.selected)) }
             else { v.key(.Enter, cmd, .Solve(s.selected)) }
         }
     }

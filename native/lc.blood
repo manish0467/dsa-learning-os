@@ -1,0 +1,178 @@
+namespace dsaos
+
+pub struct LcRecent {
+    slug: str
+    title: str
+    at: i64
+}
+
+pub struct LcSyncData {
+    username: str
+    total_solved: i64
+    easy_solved: i64
+    medium_solved: i64
+    hard_solved: i64
+    recent: Vec<LcRecent>
+}
+
+pub fn valid_lc_username(name: str) -> bool {
+    let u = name.trim()
+    if u.len() < 1 || u.len() > 30 { return false }
+    for c in u.chars() {
+        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+            return false
+        }
+    }
+    true
+}
+
+pub fn lc_graphql_payload(username: str) -> str {
+    let u = std.json.encode(username.trim())
+    "{\"query\":\"query userPublicSync($$username: String!, $$limit: Int!) { matchedUser(username: $$username) { username submitStats { acSubmissionNum { difficulty count } } } recentAcSubmissionList(username: $$username, limit: $$limit) { title titleSlug timestamp } }\",\"variables\":{\"username\":$u,\"limit\":50}}"
+}
+
+fn parse_lc_ts(item: std.json.Cursor) -> i64 {
+    let s: Option<str> = try item.str_or("timestamp", "")
+    if s is .Some(raw) {
+        let parsed: Option<i64> = try std.num.parse_i64(raw.trim())
+        if parsed is .Some(v) { return v }
+    }
+    let n: Option<i64> = try item.i64_or("timestamp", 0)
+    n ?? 0
+}
+
+pub fn parse_lc_graphql(body: str) -> LcSyncData fails { std.json.Bad, std.Malformed } {
+    let cur = std.json.Cursor.new(std.bytes.of_str(body))
+    let data = cur.field("data")?
+    let user = data.field("matchedUser")?
+    if user.kind()? == .Null { fail std.Malformed { at: 0 } }
+    let username = user.str_or("username", "")?
+    if username == "" { fail std.Malformed { at: 0 } }
+
+    let total: i64 = 0
+    let easy: i64 = 0
+    let medium: i64 = 0
+    let hard: i64 = 0
+    if user.opt_field("submitStats")? is .Some(stats_cur) {
+        if stats_cur.kind()? != .Null {
+            if stats_cur.opt_field("acSubmissionNum")? is .Some(arr_cur) {
+                let arr = arr_cur
+                while arr.next_elem()? is .Some(entry) {
+                    let diff = entry.str_or("difficulty", "")?
+                    let cnt = entry.i64_or("count", 0)?
+                    if diff == "All" { total = cnt }
+                    else if diff == "Easy" { easy = cnt }
+                    else if diff == "Medium" { medium = cnt }
+                    else if diff == "Hard" { hard = cnt }
+                }
+            }
+        }
+    }
+    if total == 0 { total = easy + medium + hard }
+
+    let recent: Vec<LcRecent> = []
+    let seen: Set<str> = Set.new()
+    if data.opt_field("recentAcSubmissionList")? is .Some(rcur) {
+        if rcur.kind()? != .Null {
+            let arr = rcur
+            while arr.next_elem()? is .Some(item) {
+                let raw_slug = item.str_or("titleSlug", "")?
+                let key = slug(raw_slug)
+                if key == "" || seen.contains(key) { continue }
+                seen.insert(key.clone())
+                let title = item.str_or("title", key.clone())?
+                let at = parse_lc_ts(item)
+                recent.push(LcRecent { slug: move key, title: move title, at })
+            }
+        }
+    }
+    LcSyncData {
+        username: move username
+        total_solved: total
+        easy_solved: easy
+        medium_solved: medium
+        hard_solved: hard
+        recent: move recent
+    }
+}
+
+pub fn apply_lc_sync(sync: LcSyncData, fallback_day: i64) -> u64 needs { sql.Db } fails { sql.Error } {
+    let uname = sync.username.clone()
+    let marked: u64 = 0
+    sql.tx_write(|mut tx: sql.Tx| {
+        for r in sync.recent {
+            let _ = tx.exec(sql"INSERT INTO lc_solved(username,slug,title,at) VALUES($uname,${r.slug},${r.title},${r.at}) ON CONFLICT(username,slug) DO UPDATE SET title=excluded.title, at=CASE WHEN excluded.at>lc_solved.at THEN excluded.at ELSE lc_solved.at END")?
+            let found: Option<i64> = try tx.scalar<i64>(sql"SELECT c.id FROM cards c JOIN entries e ON e.card=c.id WHERE e.company=$ROADMAP AND c.kind='Problem' AND c.link=${r.slug} AND c.solved=0")
+            if found is .Some(cid) {
+                let solved_day = if r.at > 86400 { r.at / 86400 } else { fallback_day }
+                let _ = tx.exec(sql"UPDATE cards SET solved=$solved_day WHERE id=$cid AND solved=0")?
+                marked += 1
+            }
+        }
+    })?
+    set_text("lc_username", uname)?
+    set_pref("lc_total_solved", std.num.max(sync.total_solved, 0).to_u64())?
+    marked
+}
+
+pub fn solved_on_lc_only(lib: Library, c: Card) -> bool {
+    if c.kind != "Problem" || c.solved <= 0 || has_attempt(lib, c.id) { return false }
+    for row in lib.lc_solved {
+        if row.slug == c.link { return true }
+    }
+    false
+}
+
+test "LeetCode public GraphQL sync marks matching Roadmap v4 cards without creating attempts" {
+    assert valid_lc_username("neal_wu")
+    assert valid_lc_username("user-123")
+    assert !valid_lc_username("")
+    assert !valid_lc_username("bad user!")
+
+    let payload = lc_graphql_payload("alice")
+    assert payload.contains("recentAcSubmissionList")
+    assert payload.contains("submitStats")
+    assert payload.contains("\"alice\"")
+
+    let body = "{\"data\":{\"matchedUser\":{\"username\":\"alice\",\"submitStats\":{\"acSubmissionNum\":[{\"difficulty\":\"All\",\"count\":123},{\"difficulty\":\"Easy\",\"count\":50},{\"difficulty\":\"Medium\",\"count\":60},{\"difficulty\":\"Hard\",\"count\":13}]}},\"recentAcSubmissionList\":[{\"title\":\"Two Sum\",\"titleSlug\":\"two-sum\",\"timestamp\":\"1804000000\"},{\"title\":\"Non Roadmap\",\"titleSlug\":\"non-roadmap\",\"timestamp\":\"1804000010\"}]}}"
+    let parsed = parse_lc_graphql(body)?
+    assert parsed.username == "alice"
+    assert parsed.total_solved == 123
+    assert parsed.recent.len() == 2
+
+    let missing: Option<LcSyncData> = try parse_lc_graphql("{\"data\":{\"matchedUser\":null,\"recentAcSubmissionList\":[]}}")
+    assert missing.is_none()
+
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        let r_id = add("Problem", "Two Sum", "two-sum", "W06 Arrays", "Easy")?
+        let other_id = add("Problem", "Non Roadmap", "non-roadmap", "Array", "Easy")?
+        let _ = sql"INSERT INTO targets(company,active) VALUES($ROADMAP,1)".exec()?
+        let _ = sql"INSERT INTO entries(card,company,frequency) VALUES($r_id,$ROADMAP,100.0)".exec()?
+
+        let newly_marked = apply_lc_sync(parsed, 20878)?
+        assert newly_marked == 1
+        let lib = load()?
+        assert lib.lc_username == "alice"
+        assert lib.lc_total_solved == 123
+        assert lib.lc_solved.len() == 2
+        assert lib.attempts.is_empty()
+        assert lib.events.is_empty()
+
+        let .Some(ri) = card_index(lib, r_id) else { assert false; return }
+        let .Some(oi) = card_index(lib, other_id) else { assert false; return }
+        // Matching Roadmap v4 card is marked solved on LC with no attempt logged
+        assert lib.cards[ri].solved > 0
+        assert solved_on_lc_only(lib, lib.cards[ri])
+        assert !counted_solved(lib, lib.cards[ri])
+        // Non-roadmap card stays unsolved
+        assert lib.cards[oi].solved == 0
+        assert !solved_on_lc_only(lib, lib.cards[oi])
+
+        // Once the user logs a real attempt, the LC-only badge clears and stats count it
+        apply_attempt(lib.cards[ri], 20880, 14, false, false, "hash map", false)?
+        let after = load()?
+        assert !solved_on_lc_only(after, after.cards[ri])
+        assert counted_solved(after, after.cards[ri])
+    }
+}
