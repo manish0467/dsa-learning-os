@@ -34,3 +34,10 @@ cf_ratings, prefs_text.
 ## Nice to have
 - Fix: the single pre-solved seed problem should not count toward stats if it has no attempt row.
 - JSON export of all data.
+
+## Phase D
+14. **Problem sketch pad.** Each problem gets a keyboard-openable canvas (e.g. `Ctrl+B`) for hand tracing: freehand pen, line, rectangle, arrow, text label, eraser, undo/redo, clear. Store strokes as JSON in a `sketches(card, updated, data)` table. Export to SVG/PNG in `~/Documents/dsaos/sketches/` and to `.excalidraw` JSON (valid Excalidraw scene format, so it opens in excalidraw.com). If Blood's UI layer can't do freeform drawing well, stop and instead implement: "Open sketch" creates `~/Documents/dsaos/sketches/<slug>.rnote` or `.excalidraw` and opens it with `xdg-open`, and report why.
+15. **Pattern book.** An auto-built page grouping every attempt pattern note by topic tag, newest first, with the problem link. Searchable. One key exports it to Markdown.
+16. **LeetCode public sync.** `dsaos lc <username>` fetches the public LeetCode GraphQL (`https://leetcode.com/graphql`, `recentAcSubmissionList` and `matchedUser` `submitStats`; no login or cookies) and marks matching Roadmap v4 cards as solved on LeetCode without creating attempts. Store the username in `prefs_text`. Show "solved on LC, no attempt logged" on those cards so the attempt log stays honest.
+17. **Complexity check.** The attempt form gets optional time and space complexity fields, and the pattern drill reveals them with the note.
+18. **Today focus mode.** One key hides the sidebar and everything except the current problem, the timer and the sketch pad.
