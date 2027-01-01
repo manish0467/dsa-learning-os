@@ -23,6 +23,7 @@ pub enum Msg {
     Advance(u64), Grade(u64,i64), Note(str), Save, Visit(u64), Filter, SetFilter(u64),
     Difficulty, SetDifficulty(u64), Target(str), Company(str), Offset(u64),
     Layout(u64), CycleLayout, Log(u64), Minutes(str), Hint, Solution, Pattern(str),
+    TimeCx(str), SpaceCx(str),
     Commit, RedoOk(u64), RedoFail(u64), Check(u64), Pass, Fail, Tick, TimerTick(u64), StopTimer,
     ToggleExam, StartDrill, DrillFlip, DrillGrade(bool),
     StartMock, MockTick(u64), MockSlot(u64), MockCheck(u64), MockHint, MockSolution,
@@ -72,6 +73,8 @@ pub struct State {
     hint: bool = false
     solution: bool = false
     pattern: str = ""
+    time_cx: str = ""
+    space_cx: str = ""
     redo_log: bool = false
     check_topic: u64 = 0
     check_a: i64 = 0

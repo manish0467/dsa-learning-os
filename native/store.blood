@@ -52,6 +52,8 @@ pub struct Attempt {
     pattern: str
     kind: str
     mock: i64
+    time_complexity: str
+    space_complexity: str
 }
 
 @derive(sql.Row, std.Json)
@@ -242,7 +244,9 @@ pub fn migrate() needs { sql.Db } fails { sql.Error } {
             solution INTEGER NOT NULL DEFAULT 0,
             pattern TEXT NOT NULL DEFAULT '',
             kind TEXT NOT NULL DEFAULT 'solve',
-            mock INTEGER NOT NULL DEFAULT 0
+            mock INTEGER NOT NULL DEFAULT 0,
+            time_complexity TEXT NOT NULL DEFAULT '',
+            space_complexity TEXT NOT NULL DEFAULT ''
         );
         CREATE TABLE IF NOT EXISTS redos(
             card INTEGER PRIMARY KEY REFERENCES cards(id),
@@ -328,6 +332,14 @@ pub fn migrate() needs { sql.Db } fails { sql.Error } {
     if has_mock.is_none() {
         let _ = sql"ALTER TABLE attempts ADD COLUMN mock INTEGER NOT NULL DEFAULT 0".exec()?
     }
+    let has_time_cx: Option<i64> = try sql"SELECT count(time_complexity) FROM attempts".scalar<i64>()
+    if has_time_cx.is_none() {
+        let _ = sql"ALTER TABLE attempts ADD COLUMN time_complexity TEXT NOT NULL DEFAULT ''".exec()?
+    }
+    let has_space_cx: Option<i64> = try sql"SELECT count(space_complexity) FROM attempts".scalar<i64>()
+    if has_space_cx.is_none() {
+        let _ = sql"ALTER TABLE attempts ADD COLUMN space_complexity TEXT NOT NULL DEFAULT ''".exec()?
+    }
     let _ = sql"INSERT OR IGNORE INTO prefs(k,v) VALUES('start_day', 20878)".exec()?
     let _ = sql"INSERT OR IGNORE INTO prefs(k,v) VALUES('daily_new', 1)".exec()?
     let _ = sql"INSERT OR IGNORE INTO prefs(k,v) VALUES('exam_mode', 0)".exec()?
@@ -368,7 +380,7 @@ pub fn load() -> Library needs { sql.Db } fails { sql.Error } {
         cards: sql"SELECT * FROM cards ORDER BY id".query_as<Card>()?
         entries: sql"SELECT e.card, e.company, e.frequency, t.active FROM entries e JOIN targets t ON t.company=e.company ORDER BY e.company".query_as<Entry>()?
         events: sql"SELECT * FROM events ORDER BY day DESC".query_as<Activity>()?
-        attempts: sql"SELECT id, card, day, minutes, hint, solution, pattern, kind, mock FROM attempts ORDER BY id DESC".query_as<Attempt>()?
+        attempts: sql"SELECT id, card, day, minutes, hint, solution, pattern, kind, mock, time_complexity, space_complexity FROM attempts ORDER BY id DESC".query_as<Attempt>()?
         redos: sql"SELECT * FROM redos ORDER BY due, card".query_as<Redo>()?
         ratings: sql"SELECT * FROM cf_ratings ORDER BY at, contest_id".query_as<Rating>()?
         checks: sql"SELECT * FROM checks ORDER BY id DESC".query_as<CheckRun>()?
@@ -580,6 +592,8 @@ test "migration safely adds attempts.mock column without rewriting existing rows
         assert lib.attempts.len() == 1
         assert lib.attempts[0].pattern == "old"
         assert lib.attempts[0].mock == 0
+        assert lib.attempts[0].time_complexity == ""
+        assert lib.attempts[0].space_complexity == ""
     }
 }
 

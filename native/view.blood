@@ -1144,6 +1144,16 @@ fn attempt_form(s: State, mut v: ui.View<Msg>) {
         }
         text(mut v, "Pattern note", t.dim, 13.0)
         v.field("pattern", "Two pointers, hash map…", s.pattern, spec, { move value => .Pattern(move value) })
+        v.row("cx-row", ui.Box { gap: 8.0 }) { mut v =>
+            v.col("cx-t", ui.Box { gap: 4.0 }) { mut v =>
+                text(mut v, "Time complexity (optional)", t.dim, 12.5)
+                v.field("time-cx", "O(n log n)", s.time_cx, spec, { move value => .TimeCx(move value) })
+            }
+            v.col("cx-s", ui.Box { gap: 4.0 }) { mut v =>
+                text(mut v, "Space complexity (optional)", t.dim, 12.5)
+                v.field("space-cx", "O(n)", s.space_cx, spec, { move value => .SpaceCx(move value) })
+            }
+        }
         text(mut v, "A hint or solution schedules a redo in 3 days. Ctrl+Enter saves.", t.dim, 12.5)
         v.row("attempt-act", ui.Box { gap: 8.0 }) { mut v =>
             button(mut v, t, "commit", "Save attempt", true, .Commit)
@@ -1239,6 +1249,18 @@ fn drill_screen(s: State, mut v: ui.View<Msg>) {
             v.col("dr-reveal", ui.Box { gap: 6.0, style: note_st }) { mut v =>
                 mono(mut v, "SAVED PATTERN NOTE", t.accent, 11.0)
                 bold_text(mut v, d.pattern, t.ink, 15.5)
+                if d.time_complexity != "" || d.space_complexity != "" {
+                    v.row("dr-cx", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                        if d.time_complexity != "" {
+                            pill(mut v, "dr-tc", "Time: ${d.time_complexity}", t.blue,
+                                ui.Color.mix_srgb(t.bg, t.blue, 0.14), ui.Color.mix_srgb(t.bg, t.blue, 0.36), 11.5, true)
+                        }
+                        if d.space_complexity != "" {
+                            pill(mut v, "dr-sc", "Space: ${d.space_complexity}", t.green,
+                                ui.Color.mix_srgb(t.bg, t.green, 0.14), ui.Color.mix_srgb(t.bg, t.green, 0.36), 11.5, true)
+                        }
+                    }
+                }
                 if d.topic != "" {
                     mono(mut v, d.topic, t.dim, 12.0)
                 }
@@ -1670,6 +1692,12 @@ fn pattern_book_screen(s: State, mut v: ui.View<Msg>) {
                         }
                     }
                     text(mut v, e.pattern, t.ink, 13.0)
+                    if e.time_complexity != "" || e.space_complexity != "" {
+                        let tc = if e.time_complexity != "" { "Time: ${e.time_complexity}" } else { "" }
+                        let sc = if e.space_complexity != "" { "Space: ${e.space_complexity}" } else { "" }
+                        let sep = if tc != "" && sc != "" { " · " } else { "" }
+                        mono(mut v, "$tc$sep$sc", t.blue, 11.5)
+                    }
                 }
             }
         }

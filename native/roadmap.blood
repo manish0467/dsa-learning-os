@@ -152,14 +152,22 @@ pub fn clear_redo(card: i64) needs { sql.Db } fails { sql.Error } {
 }
 
 pub fn record_attempt(card: i64, day: i64, minutes: i64, hint: i64, solution: i64, pattern: str, kind: str) needs { sql.Db } fails { sql.Error } {
-    let _ = sql"INSERT INTO attempts(card,day,minutes,hint,solution,pattern,kind) VALUES($card,$day,$minutes,$hint,$solution,$pattern,$kind)".exec()?
+    record_attempt_cx(card, day, minutes, hint, solution, pattern, "", "", kind)?
+}
+
+pub fn record_attempt_cx(card: i64, day: i64, minutes: i64, hint: i64, solution: i64, pattern: str, time_cx: str, space_cx: str, kind: str) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO attempts(card,day,minutes,hint,solution,pattern,time_complexity,space_complexity,kind) VALUES($card,$day,$minutes,$hint,$solution,$pattern,$time_cx,$space_cx,$kind)".exec()?
 }
 
 pub fn apply_attempt(c: Card, day: i64, minutes: i64, hint: bool, solution: bool, pattern: str, redo: bool) needs { sql.Db } fails { sql.Error } {
+    apply_attempt_cx(c, day, minutes, hint, solution, pattern, "", "", redo)?
+}
+
+pub fn apply_attempt_cx(c: Card, day: i64, minutes: i64, hint: bool, solution: bool, pattern: str, time_cx: str, space_cx: str, redo: bool) needs { sql.Db } fails { sql.Error } {
     let h: i64 = if hint { 1 } else { 0 }
     let s: i64 = if solution { 1 } else { 0 }
     let kind = if redo { "redo" } else { "solve" }
-    record_attempt(c.id, day, minutes, h, s, pattern.trim(), kind)?
+    record_attempt_cx(c.id, day, minutes, h, s, pattern.trim(), time_cx.trim(), space_cx.trim(), kind)?
     if redo {
         if hint || solution { schedule_redo(c.id, day, 1)? }
         else {

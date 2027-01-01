@@ -180,13 +180,21 @@ pub struct DrillCard {
     level: str
     topic: str
     pattern: str
+    time_complexity: str
+    space_complexity: str
     reps: i64
     interval: i64
 }
 
 pub fn drill_due_cards(lib: Library, day: i64) -> Vec<DrillCard> {
     let patterns: Map<i64, str> = Map.new()
+    let time_cxs: Map<i64, str> = Map.new()
+    let space_cxs: Map<i64, str> = Map.new()
     for a in lib.attempts {
+        let tc = a.time_complexity.trim()
+        if tc != "" && !time_cxs.contains(a.card) { time_cxs.insert(a.card, move tc) }
+        let sc = a.space_complexity.trim()
+        if sc != "" && !space_cxs.contains(a.card) { space_cxs.insert(a.card, move sc) }
         let p = a.pattern.trim()
         if p == "" || patterns.contains(a.card) { continue }
         patterns.insert(a.card, move p)
@@ -212,6 +220,8 @@ pub fn drill_due_cards(lib: Library, day: i64) -> Vec<DrillCard> {
             level: c.level.clone()
             topic: c.topic.clone()
             pattern: move pat
+            time_complexity: time_cxs.get(c.id) ?? ""
+            space_complexity: space_cxs.get(c.id) ?? ""
             reps
             interval
         })
@@ -621,6 +631,8 @@ pub struct PatternBookEntry {
     level: str
     topic_tag: str
     pattern: str
+    time_complexity: str
+    space_complexity: str
     day: i64
 }
 
@@ -653,6 +665,8 @@ pub fn build_pattern_book(lib: Library, query: str) -> Vec<PatternBookGroup> {
             level: c.level.clone()
             topic_tag: tag.clone()
             pattern: move pat
+            time_complexity: a.time_complexity.trim()
+            space_complexity: a.space_complexity.trim()
             day: a.day
         }
         match group_idx.lookup(tag) {
@@ -681,7 +695,14 @@ pub fn format_pattern_book_markdown(groups: Vec<PatternBookGroup>, day: i64) -> 
         for e in g.entries {
             let url = "https://leetcode.com/problems/${e.slug}/"
             let meta = if e.level != "" { "${e.level}, ${format_ymd(e.day)}" } else { format_ymd(e.day) }
-            lines.push("- **[${e.title}]($url)** ($meta) — ${e.pattern}")
+            let cx = if e.time_complexity != "" && e.space_complexity != "" {
+                " [Time: ${e.time_complexity}, Space: ${e.space_complexity}]"
+            } else if e.time_complexity != "" {
+                " [Time: ${e.time_complexity}]"
+            } else if e.space_complexity != "" {
+                " [Space: ${e.space_complexity}]"
+            } else { "" }
+            lines.push("- **[${e.title}]($url)** ($meta) — ${e.pattern}$cx")
         }
         lines.push("")
     }
@@ -736,5 +757,30 @@ test "pattern book groups attempt pattern notes by topic tag newest first, filte
         let out_path = export_pattern_book_file(td.path(), all, 20881)?
         assert std.sys.Fs.exists(out_path)?
         assert std.sys.Fs.read_text(out_path)? == md
+    }
+}
+
+test "complexity check persists optional time/space complexity and reveals them in pattern drill" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        let cid = add("Problem", "Merge Intervals", "merge-intervals", "W08 Sorting", "Medium")?
+        let init = load()?
+        apply_attempt_cx(init.cards[0], 20880, 18, false, false, "sort by start + sweep", "O(n log n)", "O(n)", false)?
+        let lib = load()?
+        assert lib.attempts.len() == 1
+        assert lib.attempts[0].card == cid
+        assert lib.attempts[0].time_complexity == "O(n log n)"
+        assert lib.attempts[0].space_complexity == "O(n)"
+
+        let drills = drill_due_cards(lib, 20880)
+        assert drills.len() == 1
+        assert drills[0].pattern == "sort by start + sweep"
+        assert drills[0].time_complexity == "O(n log n)"
+        assert drills[0].space_complexity == "O(n)"
+
+        let book = build_pattern_book(lib, "")
+        assert book.len() == 1
+        assert book[0].entries[0].time_complexity == "O(n log n)"
+        assert format_pattern_book_markdown(book, 20880).contains("Time: O(n log n), Space: O(n)")
     }
 }

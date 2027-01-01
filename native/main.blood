@@ -138,6 +138,8 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             s.hint = false
             s.solution = false
             s.pattern = ""
+            s.time_cx = ""
+            s.space_cx = ""
             s.redo_log = redo_due(s.lib, cid, s.day)
             s.screen = "attempt"
             cmds.focus(main_key(s.layout).child("${s.page}-attempt-${s.offset}").child("content").child("attempt-card").child("minutes"))
@@ -147,12 +149,14 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
         .Hint => { s.hint = !s.hint; return }
         .Solution => { s.solution = !s.solution; return }
         .Pattern(text) => { s.pattern = move text; return }
+        .TimeCx(text) => { s.time_cx = move text; return }
+        .SpaceCx(text) => { s.space_cx = move text; return }
         .Commit => {
             if s.selected >= s.lib.cards.len() { return }
             let mins = if s.minutes.trim() == "" { 0 } else { (std.num.parse_i64(s.minutes.trim()) ?? -1) }
             if mins < 0 { s.status = "Minutes must be a whole number."; return }
             let cid = s.lib.cards[s.selected].id
-            apply_attempt(s.lib.cards[s.selected], s.day, mins, s.hint, s.solution, s.pattern.clone(), s.redo_log)?
+            apply_attempt_cx(s.lib.cards[s.selected], s.day, mins, s.hint, s.solution, s.pattern.clone(), s.time_cx.clone(), s.space_cx.clone(), s.redo_log)?
             if s.timer_card == cid {
                 s.timer_card = 0
                 s.timer_started = 0
@@ -170,7 +174,7 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
                 s.timer_secs = timer_elapsed_secs(s.timer_started, std.sys.Clock.now())
             }
             s.minutes = prefill_minutes(s.timer_card, cid, s.timer_secs)
-            s.hint = false; s.solution = false; s.pattern = ""
+            s.hint = false; s.solution = false; s.pattern = ""; s.time_cx = ""; s.space_cx = ""
             s.screen = "attempt"
             return
         }
