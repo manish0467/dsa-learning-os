@@ -173,3 +173,106 @@ test "weak-topic stats compute rates, missed redos, and 60% / 3-attempt flag" {
         assert stats[2].solution_pct == 0
     }
 }
+
+pub struct DrillCard {
+    card: i64
+    title: str
+    level: str
+    topic: str
+    pattern: str
+    reps: i64
+    interval: i64
+}
+
+pub fn drill_due_cards(lib: Library, day: i64) -> Vec<DrillCard> {
+    let patterns: Map<i64, str> = Map.new()
+    for a in lib.attempts {
+        let p = a.pattern.trim()
+        if p == "" || patterns.contains(a.card) { continue }
+        patterns.insert(a.card, move p)
+    }
+    let sched: Map<i64, PatternDrill> = Map.new()
+    for d in lib.drills {
+        sched.insert(d.card, d.clone())
+    }
+    let out: Vec<DrillCard> = []
+    for c in lib.cards {
+        if c.kind != "Problem" { continue }
+        let .Some(pat) = patterns.lookup(c.id) else { continue }
+        let reps: i64 = 0
+        let interval: i64 = 0
+        if sched.lookup(c.id) is .Some(d) {
+            if d.due > day { continue }
+            reps = d.reps
+            interval = d.interval
+        }
+        out.push(DrillCard {
+            card: c.id
+            title: c.title.clone()
+            level: c.level.clone()
+            topic: c.topic.clone()
+            pattern: move pat
+            reps
+            interval
+        })
+    }
+    move out
+}
+
+pub fn next_drill_schedule(reps: i64, interval: i64, good: bool) -> (i64, i64) {
+    if !good { return (0, 1) }
+    let r = reps + 1
+    let span = if r <= 1 { 1 }
+        else if r == 2 { 3 }
+        else if r == 3 { 7 }
+        else { std.num.min(60, std.num.max(14, interval * 2)) }
+    (r, span)
+}
+
+pub fn grade_pattern_drill(card: i64, reps: i64, interval: i64, good: bool, day: i64) needs { sql.Db } fails { sql.Error } {
+    let (new_reps, span) = next_drill_schedule(reps, interval, good)
+    let due = day + span
+    let _ = sql"INSERT INTO pattern_drills(card,due,interval,reps) VALUES($card,$due,$span,$new_reps) ON CONFLICT(card) DO UPDATE SET due=excluded.due, interval=excluded.interval, reps=excluded.reps".exec()?
+}
+
+test "pattern drill selects due pattern notes and schedules again/good" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        let a = add("Problem", "Two Sum", "two-sum", "W06 Arrays", "Easy")?
+        let b = add("Problem", "3Sum", "3sum", "W10 Two Pointers", "Medium")?
+        let c = add("Problem", "No Note", "no-note", "W06 Arrays", "Easy")?
+        record_attempt(a, 100, 15, 0, 0, "old note", "solve")?
+        record_attempt(a, 101, 10, 0, 0, "hash map complement", "redo")?
+        record_attempt(b, 100, 25, 0, 0, "sort + two pointers", "solve")?
+        record_attempt(c, 100, 12, 0, 0, "   ", "solve")?
+
+        let due0 = drill_due_cards(load()?, 101)
+        assert due0.len() == 2
+        assert due0[0].card == a
+        assert due0[0].pattern == "hash map complement"
+        assert due0[1].card == b
+
+        // Grade a as Good: rep 1 -> +1d (due 102)
+        grade_pattern_drill(a, 0, 0, true, 101)?
+        let due1 = drill_due_cards(load()?, 101)
+        assert due1.len() == 1 && due1[0].card == b
+
+        // On day 102, a is due again; Good -> rep 2 -> +3d (due 105)
+        let due2 = drill_due_cards(load()?, 102)
+        assert due2.len() == 2
+        grade_pattern_drill(a, due2[0].reps, due2[0].interval, true, 102)?
+        assert drill_due_cards(load()?, 104).len() == 1
+        let due5 = drill_due_cards(load()?, 105)
+        assert due5.len() == 2
+        // Good -> rep 3 -> +7d (due 112)
+        grade_pattern_drill(a, due5[0].reps, due5[0].interval, true, 105)?
+        assert drill_due_cards(load()?, 111).len() == 1
+        let due12 = drill_due_cards(load()?, 112)
+        assert due12.len() == 2
+        // Again resets reps to 0, due +1d (113)
+        grade_pattern_drill(a, due12[0].reps, due12[0].interval, false, 112)?
+        let lib = load()?
+        assert lib.drills[0].reps == 0
+        assert lib.drills[0].due == 113
+    }
+}

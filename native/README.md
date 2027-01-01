@@ -45,7 +45,7 @@ The fresh workspace includes 16 general practice problems, related topics and re
 
 Imports merge by LeetCode slug and keep the highest frequency for each company and problem. Use the same company spelling and capitalization when updating a list. Pause a company to exclude it from the ranking. **Up next** highlights the first unsolved result. Company problems rank by distinct active company count, highest frequency, and title. Click a company name to view just its list; click again to clear it.
 
-The workspace migrates in place. New tables (`attempts`, `redos`, `checks`, `cf_ratings`, `prefs_text`) and default prefs (`start_day` = 2027-03-01, `daily_new` = 1, `exam_mode` = 0, `consolidation_weeks` = `9,17,25,33,44`) are added without rewriting existing cards, targets, entries, events or prefs.
+The workspace migrates in place. New tables (`attempts`, `redos`, `checks`, `cf_ratings`, `prefs_text`, `pattern_drills`) and default prefs (`start_day` = 2027-03-01, `daily_new` = 1, `exam_mode` = 0, `consolidation_weeks` = `9,17,25,33,44`) are added without rewriting existing cards, targets, entries, events or prefs.
 
 Roadmap week comes from `start_day`. Before that date the app stays on week 1 and shows a **starts Mar 1** note. A problem belongs to week `N` when its `topic` starts with `W` plus that number, for example `W03 Arrays & Hashing; Blind75; NC150; CF`. Today lists due redos, then unsolved Roadmap v4 problems for the current week, capped by `daily_new`. Weeks listed in `consolidation_weeks` (default `9,17,25,33,44`) show a **Revision week** banner and queue due items only, with no new problems. Press `Ctrl+E` (or click **Exam mode** on Today) to switch Today to due redos and due topic reviews only, hiding new problems.
 
@@ -71,11 +71,14 @@ native/dsaos cf tourist
 | `Esc` | Return to the list |
 | `Ctrl+L` | Cycle layout (Queue / Split / Cockpit) |
 | `Ctrl+E` | Toggle exam mode (Today shows due redos and topic reviews only) |
+| `Ctrl+D` | Open pattern drill flashcards |
 | `Ctrl+R` | Reload local data and colors |
 | `F1` | Show shortcuts and pages |
 | `Ctrl+Q`, `Ctrl+W` | Quit |
 
 On a problem, **LeetCode** opens the problem URL and starts a live problem timer (elapsed `MM:SS`, a **Take a hint now** nudge at 45 minutes, and automatic minutes prefill in the attempt form). **Log solve** (or `Ctrl+Enter` while it is unsolved) opens the attempt form. Toggle **Hint used** and **Read solution**, enter minutes and a short pattern, then `Ctrl+Enter` to save. **Undo solve** still clears the solve. An attempt that used a hint or the solution schedules a redo in 3 days, then 7, then 21 after each clean redo. A missed redo resets to 3 days. Due redos appear on Today and Review. Topic review still uses SM-2.
+
+On **Review** (or via `Ctrl+D`), **Pattern drill** builds flashcards from problems with attempt pattern notes: recall the pattern from the title and difficulty, press `Space` or `Ctrl+Enter` to flip, then grade **Again** (`1`/`a`, tomorrow) or **Good** (`2`/`g`/`Ctrl+Enter`, +1d / +3d / +7d / 2x).
 
 On a topic, **Done-when check** picks two unsolved Medium problems whose topic tag matches, starts a 25-minute timer, and records pass or fail. Pass marks the topic Done. **Activity** includes a **Weak-topic panel** showing attempts, clean first-try rate, average minutes, hint/solution rates, and missed redos per week/topic tag; topics below 60% clean with at least 3 attempts are flagged on Activity and Topics.
 
@@ -86,7 +89,7 @@ On a topic, **Done-when check** picks two unsolved Medium problems whose topic t
 | Today | Default page, roadmap week from the start date, due redos, daily new-problem cap, revision-only consolidation weeks, exam mode (`Ctrl+E`) | Web dashboard widgets |
 | Practice | Search, difficulty and status filters, stars, notes, problem timer with 45m hint nudge, attempt log, solve and undo | LeetCode sync, editing and deletion |
 | Companies | CSV merge, target selection, per-company progress, ranked practice | Time windows, snapshot dates, list replacement and removal |
-| Review | Due queue, redo ladder, four recall grades, spaced scheduling | Full rating controls and weekly history |
+| Review | Due queue, redo ladder, four recall grades, spaced scheduling, pattern drill flashcards (`Ctrl+D`) | Full rating controls and weekly history |
 | Topics and tech stack | Create, cycle stages, write notes, 25-minute done-when check, weak-topic alert banner | Drag-and-drop board, explicit problem links, projects and attachments |
 | Library | Starter links, add links, search and star | Full catalog, fuzzy search and view preferences |
 | Activity | Solve streak, 12-week heatmap, weak-topic diagnostics panel (<60% clean flagged), Codeforces rating history vs checkpoints | Year view and weekly breakdown |

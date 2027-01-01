@@ -24,7 +24,7 @@ pub enum Msg {
     Difficulty, SetDifficulty(u64), Target(str), Company(str), Offset(u64),
     Layout(u64), CycleLayout, Log(u64), Minutes(str), Hint, Solution, Pattern(str),
     Commit, RedoOk(u64), RedoFail(u64), Check(u64), Pass, Fail, Tick, TimerTick(u64), StopTimer,
-    ToggleExam
+    ToggleExam, StartDrill, DrillFlip, DrillGrade(bool)
 }
 
 pub struct Item {
@@ -74,6 +74,10 @@ pub struct State {
     daily: u64 = 1
     exam_mode: bool = false
     consolidation: Vec<i64> = []
+    drill_queue: Vec<DrillCard> = []
+    drill_pos: u64 = 0
+    drill_flipped: bool = false
+    drill_done: u64 = 0
 }
 
 pub fn stage(c: Card) -> str {

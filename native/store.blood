@@ -74,6 +74,14 @@ pub struct CheckRun {
 }
 
 @derive(sql.Row)
+pub struct PatternDrill {
+    card: i64
+    due: i64
+    interval: i64
+    reps: i64
+}
+
+@derive(sql.Row)
 struct TextPref {
     k: str
     v: str
@@ -87,6 +95,7 @@ pub struct Library {
     redos: Vec<Redo> = []
     ratings: Vec<Rating> = []
     checks: Vec<CheckRun> = []
+    drills: Vec<PatternDrill> = []
     cf_handle: str = ""
 }
 
@@ -157,6 +166,12 @@ pub fn migrate() needs { sql.Db } fails { sql.Error } {
             k TEXT PRIMARY KEY,
             v TEXT NOT NULL DEFAULT ''
         );
+        CREATE TABLE IF NOT EXISTS pattern_drills(
+            card INTEGER PRIMARY KEY REFERENCES cards(id),
+            due INTEGER NOT NULL DEFAULT 0,
+            interval INTEGER NOT NULL DEFAULT 0,
+            reps INTEGER NOT NULL DEFAULT 0
+        );
     """)?
     let _ = sql"INSERT OR IGNORE INTO prefs(k,v) VALUES('start_day', 20878)".exec()?
     let _ = sql"INSERT OR IGNORE INTO prefs(k,v) VALUES('daily_new', 1)".exec()?
@@ -199,6 +214,7 @@ pub fn load() -> Library needs { sql.Db } fails { sql.Error } {
         redos: sql"SELECT * FROM redos ORDER BY due, card".query_as<Redo>()?
         ratings: sql"SELECT * FROM cf_ratings ORDER BY at, contest_id".query_as<Rating>()?
         checks: sql"SELECT * FROM checks ORDER BY id DESC".query_as<CheckRun>()?
+        drills: sql"SELECT * FROM pattern_drills ORDER BY due, card".query_as<PatternDrill>()?
         cf_handle: get_text("cf_handle", "")
     }
 }
@@ -315,6 +331,7 @@ test "migration is additive and idempotent" {
         assert sql"SELECT count(*) FROM redos".scalar<i64>()? == 0
         assert sql"SELECT count(*) FROM cf_ratings".scalar<i64>()? == 0
         assert sql"SELECT count(*) FROM checks".scalar<i64>()? == 0
+        assert sql"SELECT count(*) FROM pattern_drills".scalar<i64>()? == 0
     }
 }
 

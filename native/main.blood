@@ -179,6 +179,27 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             s.status = if next { "Exam mode on: Today shows due redos and topic reviews only." }
                 else { "Exam mode off." }
         }
+        .StartDrill => {
+            s.drill_queue = drill_due_cards(s.lib, s.day)
+            s.drill_pos = 0
+            s.drill_flipped = false
+            s.drill_done = 0
+            s.screen = "drill"
+            return
+        }
+        .DrillFlip => {
+            s.drill_flipped = true
+            return
+        }
+        .DrillGrade(good) => {
+            if s.drill_pos >= s.drill_queue.len() { return }
+            let d = s.drill_queue[s.drill_pos]
+            grade_pattern_drill(d.card, d.reps, d.interval, good, s.day)?
+            s.drill_pos += 1
+            s.drill_done += 1
+            s.drill_flipped = false
+            s.status = if good { "Pattern marked Good." } else { "Pattern scheduled Again for tomorrow." }
+        }
         .Pass => {
             save_check(s.lib.cards[s.check_topic].id, s.day, s.check_a, s.check_b, true)?
             s.screen = "list"

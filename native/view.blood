@@ -767,6 +767,23 @@ fn activity(s: State, mut v: ui.View<Msg>) {
 fn queue(s: State, mut v: ui.View<Msg>, split_mode: bool) {
     let t = s.t
     if s.page == PAGE_COMPANIES { companies(s, mut v) }
+    if s.page == PAGE_REVIEW {
+        let due_drills = drill_due_cards(s.lib, s.day).len()
+        let banner = v.style(ui.Style {
+            bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 8.0,
+            pad: ui.Insets.all(11.0)
+        })
+        v.row("drill-banner", ui.Box { gap: 10.0, align: .Center, style: banner }) { mut v =>
+            v.col("db-txt", ui.Box { gap: 3.0 }) { mut v =>
+                bold_text(mut v, "Pattern drill", t.ink, 14.0)
+                let sub = if due_drills == 0 { "No pattern cards due. Add pattern notes when logging attempts." }
+                    else { "$due_drills flashcard(s) due from your attempt pattern notes." }
+                text(mut v, sub, t.dim, 12.5)
+            }
+            v.spacer("db-sp", .Fill, .Hug)
+            button(mut v, t, "start-drill", "Start drill  Ctrl+D", due_drills > 0, .StartDrill)
+        }
+    }
     if s.page == PAGE_TOPICS {
         let stats = weak_topic_stats(s.lib)
         let weak_names: Vec<str> = []
@@ -944,6 +961,7 @@ fn shortcuts(s: State, mut v: ui.View<Msg>) {
         mono(mut v, "KEYBOARD SHORTCUTS", t.dim, 11.0)
         mono(mut v, "Ctrl+L       Cycle layout (Queue / Split / Cockpit)", t.accent, 12.5)
         mono(mut v, "Ctrl+E       Toggle exam mode (due redos & topic reviews only)", t.ink, 12.5)
+        mono(mut v, "Ctrl+D       Open pattern drill flashcards", t.ink, 12.5)
         mono(mut v, "Ctrl+F       Focus search", t.ink, 12.5)
         mono(mut v, "Ctrl+N       Add item or import CSV", t.ink, 12.5)
         mono(mut v, "Ctrl+Enter   Open first result, undo solve, submit form", t.ink, 12.5)
@@ -1021,6 +1039,71 @@ fn check_screen(s: State, mut v: ui.View<Msg>) {
     }
 }
 
+fn drill_screen(s: State, mut v: ui.View<Msg>) {
+    let t = s.t
+    let card_st = v.style(ui.Style {
+        bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 10.0,
+        pad: ui.Insets.all(18.0)
+    })
+    let note_st = v.style(ui.Style {
+        bg: .Some(t.bg), border_w: 1.0, border: .Some(ui.Color.mix_srgb(t.bg, t.accent, 0.45)),
+        radius: 8.0, pad: ui.Insets.all(14.0)
+    })
+    v.col("drill-card", ui.Box { gap: 12.0, style: card_st }) { mut v =>
+        v.row("dr-head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            bold_text(mut v, "Pattern drill", t.ink, 18.0)
+            v.spacer("dr-sp", .Fill, .Hug)
+            if s.drill_pos < s.drill_queue.len() {
+                mono(mut v, "${s.drill_pos + 1} / ${s.drill_queue.len()} due", t.dim, 12.0)
+            }
+        }
+        if s.drill_queue.is_empty() {
+            text(mut v, "No pattern flashcards are due right now. Log attempts with a pattern note to build your drill deck.", t.dim, 13.5)
+            v.row("dr-empty-act", ui.Box { gap: 8.0 }) { mut v =>
+                button(mut v, t, "dr-back", "Back", true, .Back)
+            }
+            return
+        }
+        if s.drill_pos >= s.drill_queue.len() {
+            bold_text(mut v, "Session complete — ${s.drill_done} card(s) reviewed.", t.green, 15.0)
+            text(mut v, "Cards graded Good advance on a +1d / +3d / +7d / 2x schedule; Again returns tomorrow.", t.dim, 13.0)
+            v.row("dr-done-act", ui.Box { gap: 8.0 }) { mut v =>
+                button(mut v, t, "dr-back", "Done", true, .Back)
+            }
+            return
+        }
+        let d = s.drill_queue[s.drill_pos]
+        v.row("dr-meta", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            if d.level != "" {
+                let lc = level_color(d.level, t)
+                pill(mut v, "dr-lvl", d.level, lc, ui.Color.mix_srgb(t.bg, lc, 0.16), ui.Color.mix_srgb(t.bg, lc, 0.38), 11.5, false)
+            }
+            mono(mut v, "Reps: ${d.reps}", t.dim, 11.5)
+        }
+        bold_text(mut v, d.title, t.ink, 21.0)
+        if !s.drill_flipped {
+            text(mut v, "Recall the core pattern and key invariant, then flip to check your note.", t.dim, 13.5)
+            v.row("dr-flip-act", ui.Box { gap: 8.0 }) { mut v =>
+                button(mut v, t, "flip", "Flip  (Space / Ctrl+Enter)", true, .DrillFlip)
+                button(mut v, t, "cancel", "Cancel", false, .Back)
+            }
+        } else {
+            v.col("dr-reveal", ui.Box { gap: 6.0, style: note_st }) { mut v =>
+                mono(mut v, "SAVED PATTERN NOTE", t.accent, 11.0)
+                bold_text(mut v, d.pattern, t.ink, 15.5)
+                if d.topic != "" {
+                    mono(mut v, d.topic, t.dim, 12.0)
+                }
+            }
+            v.row("dr-grade-act", ui.Box { gap: 8.0 }) { mut v =>
+                button(mut v, t, "again", "Again  (1)", false, .DrillGrade(false))
+                button(mut v, t, "good", "Good  (2 / Ctrl+Enter)", true, .DrillGrade(true))
+                button(mut v, t, "cancel", "Exit", false, .Back)
+            }
+        }
+    }
+}
+
 // ─── Main Column (Shared across all 3 Layouts) ──────────────────────────────
 
 fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cockpit_mode: bool) {
@@ -1034,7 +1117,7 @@ fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cock
         v.row("heading", ui.Box { align: .Center, gap: 9.0 }) { mut v =>
             if !list { button(mut v, t, "back", "Back", false, .Back) }
             else if !full && !cockpit_mode { button(mut v, t, "menu", "Menu", false, .Help) }
-            bold_text(mut v, if s.screen == "help" { "Shortcuts" } else { PAGES[s.page] }, t.ink, 22.0)
+            bold_text(mut v, if s.screen == "help" { "Shortcuts" } else if s.screen == "drill" { "Pattern drill" } else { PAGES[s.page] }, t.ink, 22.0)
             if list && (s.page == PAGE_PRACTICE || s.page == PAGE_COMPANIES) {
                 pill(mut v, "meta", "Problems: ${s.rows.len()} · Unsolved first", t.dim, t.panel, t.border, 11.5, true)
             }
@@ -1082,6 +1165,7 @@ fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cock
                 else if s.screen == "new" { form(s, mut v) }
                 else if s.screen == "attempt" { attempt_form(s, mut v) }
                 else if s.screen == "check" { check_screen(s, mut v) }
+                else if s.screen == "drill" { drill_screen(s, mut v) }
                 else if s.screen == "detail" { detail(s, mut v) }
                 else if s.page == PAGE_ACTIVITY { activity(s, mut v) }
                 else { queue(s, mut v, split_mode) }
@@ -1102,6 +1186,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'r' }, cmd, .Reload)
     v.key(.Char { ch: 'l' }, cmd, .CycleLayout)
     v.key(.Char { ch: 'e' }, cmd, .ToggleExam)
+    v.key(.Char { ch: 'd' }, cmd, .StartDrill)
     v.key(.F { n: 1 }, ui.Mods {}, .Help)
     v.key(.Escape, ui.Mods {}, .Back)
     for i in 0..PAGE_COUNT { v.key(.Char { ch: 49u32 + i.to_u32() }, cmd, .Page(i)) }
@@ -1119,6 +1204,18 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     }
     if s.screen == "new" { v.key(.Enter, cmd, .Create) }
     if s.screen == "attempt" { v.key(.Enter, cmd, .Commit) }
+    if s.screen == "drill" && s.drill_pos < s.drill_queue.len() {
+        if !s.drill_flipped {
+            v.key(.Char { ch: ' ' }, ui.Mods {}, .DrillFlip)
+            v.key(.Enter, cmd, .DrillFlip)
+        } else {
+            v.key(.Char { ch: '1' }, ui.Mods {}, .DrillGrade(false))
+            v.key(.Char { ch: 'a' }, ui.Mods {}, .DrillGrade(false))
+            v.key(.Char { ch: '2' }, ui.Mods {}, .DrillGrade(true))
+            v.key(.Char { ch: 'g' }, ui.Mods {}, .DrillGrade(true))
+            v.key(.Enter, cmd, .DrillGrade(true))
+        }
+    }
 
     let bg = surface(mut v, t.bg)
     let full = v.width() >= 730.0 && v.height() > 435.0
