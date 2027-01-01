@@ -326,6 +326,7 @@ fn start() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, 
                 provide { sql.InTx(tx.id()) } { seed()? }
             })?
         }
+        let _: Option<bool> = try ensure_daily_backup(dir, today())
         let args = std.os.args()
         if args.len() == 3 && args[0] == "import" && args[1].trim() != "" {
             let .Some(qs) = read_sheet(args[2]) else {

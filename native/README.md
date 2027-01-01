@@ -39,7 +39,7 @@ With `~/.local/bin` on your desktop's `PATH`, search for **DSA Learning OS** in 
 
 ## Workspace
 
-SQLite data lives at `$XDG_DATA_HOME/dsaos/workspace.db` (default `~/.local/share/dsaos/workspace.db`). Close the app before copying or restoring the database. The desktop app does not read or migrate the web database. To try it with temporary data, run `XDG_DATA_HOME="$(mktemp -d)" native/dsaos`.
+SQLite data lives at `$XDG_DATA_HOME/dsaos/workspace.db` (default `~/.local/share/dsaos/workspace.db`). Close the app before copying or restoring the database. On the first launch each day, `dsaos` automatically saves a consistent snapshot to `$XDG_DATA_HOME/dsaos/backups/workspace-YYYYMMDD.db` and keeps the newest 14 daily backups. The desktop app does not read or migrate the web database. To try it with temporary data, run `XDG_DATA_HOME="$(mktemp -d)" native/dsaos`.
 
 The fresh workspace includes 16 general practice problems, related topics and resource links. No company dataset is bundled. Import a UTF-8 CSV you have permission to use from **Companies → Import CSV** by entering the company and the absolute path. See [the example CSV](../public/company-template.csv). Required headers: `Title`, `Difficulty`, `Link` or `URL`. Optional: `Topics`, `Frequency` or `Frequency %` (0–100). Limit: 750 KiB and 4,000 rows.
 
@@ -90,7 +90,7 @@ On a topic, **Done-when check** picks two unsolved Medium problems whose topic t
 | Topics and tech stack | Create, cycle stages, write notes, 25-minute done-when check | Drag-and-drop board, explicit problem links, projects and attachments |
 | Library | Starter links, add links, search and star | Full catalog, fuzzy search and view preferences |
 | Activity | Solve streak, 12-week heatmap, Codeforces rating history vs checkpoints | Year view and weekly breakdown |
-| Data | Dedicated local SQLite file with additive migrations | Safe migration of existing web data |
+| Data | Dedicated local SQLite file with additive migrations and automatic daily backups (newest 14 kept) | Safe migration of existing web data |
 
 Use the [web app](../README.md#getting-started-web) for features still in progress. Changes in one workspace do not appear in the other.
 
