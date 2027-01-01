@@ -109,3 +109,106 @@ test "CF status JSON extracts OK solved problems, tags, and stores handle" {
         assert lib.cf_solved[0].verdict == "OK"
     }
 }
+
+pub const CF_TAGS: [str; 8] = ["All", "dp", "greedy", "graphs", "trees", "binary search", "math", "data structures"]
+
+pub fn cf_rating_range(rating: i64) -> (i64, i64) {
+    if rating < 800 { return (800, 1000) }
+    (rating + 100, rating + 300)
+}
+
+pub fn needs_cf_refresh(cached_day: i64, day: i64, count: u64) -> bool {
+    count == 0 || cached_day < day
+}
+
+pub fn cf_problem_url(contest_id: i64, idx: str) -> str {
+    "https://codeforces.com/problemset/problem/$contest_id/$idx"
+}
+
+pub fn parse_cf_problemset(body: str) -> Vec<CfProblem> fails { std.json.Bad, std.Malformed } {
+    let cur = std.json.Cursor.new(std.bytes.of_str(body))
+    let status = cur.field("status")?.as_str()?
+    if status != "OK" { fail std.Malformed { at: 0 } }
+    let probs = cur.field("result")?.field("problems")?
+    let rows: Vec<CfProblem> = []
+    while probs.next_elem()? is .Some(item) {
+        let contest_id = item.i64_or("contestId", 0)?
+        let idx = item.str_or("index", "")?
+        let name = item.str_or("name", "")?
+        let rating = item.i64_or("rating", 0)?
+        if contest_id <= 0 || idx == "" || name == "" || rating <= 0 { continue }
+        let tags = parse_tags_csv(item)?
+        rows.push(CfProblem { contest_id, idx: move idx, name: move name, rating, tags: move tags })
+    }
+    move rows
+}
+
+pub fn store_cf_problemset(rows: Vec<CfProblem>, day: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx_write(|mut tx: sql.Tx| {
+        for p in rows {
+            let _ = tx.exec(sql"INSERT INTO cf_problems(contest_id,idx,name,rating,tags) VALUES(${p.contest_id},${p.idx},${p.name},${p.rating},${p.tags}) ON CONFLICT(contest_id,idx) DO UPDATE SET name=excluded.name, rating=excluded.rating, tags=excluded.tags")?
+        }
+    })?
+    set_pref("cf_problems_day", std.num.max(day, 0).to_u64())?
+}
+
+pub fn suggest_cf_problems(lib: Library, tag: str) -> Vec<CfProblem> {
+    let (lo, hi) = cf_rating_range(latest_rating(lib))
+    let solved: Set<str> = Set.new()
+    for s in lib.cf_solved {
+        if lib.cf_handle != "" && s.handle != lib.cf_handle { continue }
+        solved.insert("${s.contest_id}:${s.idx}")
+    }
+    let needle = std.text.ascii_lower_str(tag.trim())
+    let out: Vec<CfProblem> = []
+    for p in lib.cf_problems {
+        if p.rating < lo || p.rating > hi { continue }
+        if solved.contains("${p.contest_id}:${p.idx}") { continue }
+        if needle != "" &&
+            !std.text.ascii_lower_str(p.tags).contains(needle) &&
+            !std.text.ascii_lower_str(p.name).contains(needle) { continue }
+        out.push(p.clone())
+    }
+    move out
+}
+
+test "CF practice queue parses problemset, caches daily, filters by rating range and tag, and skips solved" {
+    assert cf_rating_range(0) == (800, 1000)
+    assert cf_rating_range(700) == (800, 1000)
+    assert cf_rating_range(1200) == (1300, 1500)
+    assert cf_rating_range(1550) == (1650, 1850)
+    assert needs_cf_refresh(0, 100, 0)
+    assert needs_cf_refresh(99, 100, 50)
+    assert !needs_cf_refresh(100, 100, 50)
+    assert cf_problem_url(1900, "B") == "https://codeforces.com/problemset/problem/1900/B"
+
+    let body = "{\"status\":\"OK\",\"result\":{\"problems\":[{\"contestId\":1900,\"index\":\"A\",\"name\":\"Water\",\"rating\":800,\"tags\":[\"greedy\"]},{\"contestId\":1901,\"index\":\"B\",\"name\":\"Path\",\"rating\":900,\"tags\":[\"dp\",\"graphs\"]},{\"contestId\":1902,\"index\":\"C\",\"name\":\"Harder\",\"rating\":1400,\"tags\":[\"dp\"]},{\"contestId\":1903,\"index\":\"D\",\"name\":\"Unrated\",\"tags\":[\"math\"]}]}}"
+    let probs = parse_cf_problemset(body)?
+    assert probs.len() == 3
+
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        store_cf_problemset(probs, 200)?
+        let lib0 = load()?
+        assert lib0.cf_problems.len() == 3
+        assert lib0.cf_problems_day == 200
+        assert !needs_cf_refresh(lib0.cf_problems_day, 200, lib0.cf_problems.len())
+        assert needs_cf_refresh(lib0.cf_problems_day, 201, lib0.cf_problems.len())
+
+        // Newbie (unrated): suggests 800-1000 (1900A and 1901B, not 1902C)
+        let newbie = suggest_cf_problems(lib0, "")
+        assert newbie.len() == 2
+        assert suggest_cf_problems(lib0, "dp").len() == 1
+        assert suggest_cf_problems(lib0, "dp")[0].contest_id == 1901
+
+        // Mark 1900A solved -> skipped from newbie queue
+        store_cf_solved("alice", [CfSolvedRow { contest_id: 1900, idx: "A", name: "Water", rating: 800, tags: "greedy", verdict: "OK" }])?
+        let after_solve = suggest_cf_problems(load()?, "")
+        assert after_solve.len() == 1 && after_solve[0].contest_id == 1901
+
+        // Rated 1200 -> suggests 1300-1500 (1902C)
+        store_ratings("alice", [CfRow { contest_id: 1, name: "R1", rating: 1200, at: 10 }])?
+        let rated = suggest_cf_problems(load()?, "")
+        assert rated.len() == 1 && rated[0].contest_id == 1902
+    }
+}

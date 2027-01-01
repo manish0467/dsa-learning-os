@@ -45,7 +45,7 @@ The fresh workspace includes 16 general practice problems, related topics and re
 
 Imports merge by LeetCode slug and keep the highest frequency for each company and problem. Use the same company spelling and capitalization when updating a list. Pause a company to exclude it from the ranking. **Up next** highlights the first unsolved result. Company problems rank by distinct active company count, highest frequency, and title. Click a company name to view just its list; click again to clear it.
 
-The workspace migrates in place. New tables (`attempts`, `redos`, `checks`, `cf_ratings`, `cf_solved`, `prefs_text`, `pattern_drills`), safe additive columns (`attempts.mock`), and default prefs (`start_day` = 2027-03-01, `daily_new` = 1, `exam_mode` = 0, `consolidation_weeks` = `9,17,25,33,44`) are added without rewriting existing cards, targets, entries, events or prefs.
+The workspace migrates in place. New tables (`attempts`, `redos`, `checks`, `cf_ratings`, `cf_solved`, `cf_problems`, `prefs_text`, `pattern_drills`), safe additive columns (`attempts.mock`), and default prefs (`start_day` = 2027-03-01, `daily_new` = 1, `exam_mode` = 0, `cf_problems_day` = 0, `consolidation_weeks` = `9,17,25,33,44`) are added without rewriting existing cards, targets, entries, events or prefs.
 
 Roadmap week comes from `start_day`. Before that date the app stays on week 1 and shows a **starts Mar 1** note. A problem belongs to week `N` when its `topic` starts with `W` plus that number, for example `W03 Arrays & Hashing; Blind75; NC150; CF`. Today lists due redos, then unsolved Roadmap v4 problems for the current week, capped by `daily_new`. Weeks listed in `consolidation_weeks` (default `9,17,25,33,44`) show a **Revision week** banner and queue due items only, with no new problems. Press `Ctrl+E` (or click **Exam mode** on Today) to switch Today to due redos and due topic reviews only, hiding new problems.
 
@@ -55,9 +55,10 @@ Headless commands (reload an already open window after importing):
 native/dsaos status
 native/dsaos import "Example Company" /absolute/path/to/questions.csv
 native/dsaos cf tourist
+native/dsaos cf-sync
 ```
 
-`dsaos cf HANDLE` fetches `https://codeforces.com/api/user.rating?handle=…` and `https://codeforces.com/api/user.status?handle=…` with `curl`, stores contest rating history, solved (`OK`) problems (contestId, index, name, rating, tags) and handle in prefs, and prints the latest rating and solved count.
+`dsaos cf HANDLE` fetches `https://codeforces.com/api/user.rating?handle=…` and `https://codeforces.com/api/user.status?handle=…` with `curl`, stores contest rating history, solved (`OK`) problems (contestId, index, name, rating, tags) and handle in prefs, and prints the latest rating and solved count. `dsaos cf-sync` (or **Sync problemset** inside **CF practice queue**, `Ctrl+P`) caches `https://codeforces.com/api/problemset.problems` locally, refreshing at most once per day, and suggests unsolved problems rated +100 to +300 above your rating (800–1000 for newbie/unrated), filterable by tag and opened in your browser on `Enter`.
 
 ## Shortcuts
 
@@ -74,6 +75,7 @@ native/dsaos cf tourist
 | `Ctrl+D` | Open pattern drill flashcards |
 | `Ctrl+M` | Start a 45-minute mock interview (2 problems from Done topics) |
 | `Ctrl+K` | Open the weekly review screen (`Ctrl+S` exports Markdown) |
+| `Ctrl+P` | Open the Codeforces practice queue (`Up`/`Down` to pick, `Enter` to open in browser) |
 | `Ctrl+R` | Reload local data and colors |
 | `F1` | Show shortcuts and pages |
 | `Ctrl+Q`, `Ctrl+W` | Quit |
@@ -96,7 +98,7 @@ On a topic, **Done-when check** picks two unsolved Medium problems whose topic t
 | Review | Due queue, redo ladder, four recall grades, spaced scheduling, pattern drill flashcards (`Ctrl+D`) | Full rating controls and weekly history |
 | Topics and tech stack | Create, cycle stages, write notes, 25-minute done-when check, 45-minute mock interview (`Ctrl+M`), weak-topic alert banner | Drag-and-drop board, explicit problem links, projects and attachments |
 | Library | Starter links, add links, search and star | Full catalog, fuzzy search and view preferences |
-| Activity | Solve streak, 12-week heatmap, weak-topic diagnostics panel (<60% clean flagged), weekly review (`Ctrl+K`) with Markdown export, Codeforces rating history + solved sync vs checkpoints | Year view |
+| Activity | Solve streak, 12-week heatmap, weak-topic diagnostics panel (<60% clean flagged), weekly review (`Ctrl+K`) with Markdown export, Codeforces rating history + solved sync + practice queue (`Ctrl+P`) | Year view |
 | Data | Dedicated local SQLite file with additive migrations and automatic daily backups (newest 14 kept) | Safe migration of existing web data |
 
 Use the [web app](../README.md#getting-started-web) for features still in progress. Changes in one workspace do not appear in the other.

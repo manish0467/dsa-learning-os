@@ -94,6 +94,15 @@ pub struct CfSolved {
 }
 
 @derive(sql.Row)
+pub struct CfProblem {
+    contest_id: i64
+    idx: str
+    name: str
+    rating: i64
+    tags: str
+}
+
+@derive(sql.Row)
 struct TextPref {
     k: str
     v: str
@@ -109,6 +118,8 @@ pub struct Library {
     checks: Vec<CheckRun> = []
     drills: Vec<PatternDrill> = []
     cf_solved: Vec<CfSolved> = []
+    cf_problems: Vec<CfProblem> = []
+    cf_problems_day: i64 = 0
     cf_handle: str = ""
 }
 
@@ -196,6 +207,14 @@ pub fn migrate() needs { sql.Db } fails { sql.Error } {
             verdict TEXT NOT NULL DEFAULT 'OK',
             PRIMARY KEY(handle, contest_id, idx)
         );
+        CREATE TABLE IF NOT EXISTS cf_problems(
+            contest_id INTEGER NOT NULL,
+            idx TEXT NOT NULL,
+            name TEXT NOT NULL DEFAULT '',
+            rating INTEGER NOT NULL DEFAULT 0,
+            tags TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY(contest_id, idx)
+        );
     """)?
     let has_mock: Option<i64> = try sql"SELECT count(mock) FROM attempts".scalar<i64>()
     if has_mock.is_none() {
@@ -204,6 +223,7 @@ pub fn migrate() needs { sql.Db } fails { sql.Error } {
     let _ = sql"INSERT OR IGNORE INTO prefs(k,v) VALUES('start_day', 20878)".exec()?
     let _ = sql"INSERT OR IGNORE INTO prefs(k,v) VALUES('daily_new', 1)".exec()?
     let _ = sql"INSERT OR IGNORE INTO prefs(k,v) VALUES('exam_mode', 0)".exec()?
+    let _ = sql"INSERT OR IGNORE INTO prefs(k,v) VALUES('cf_problems_day', 0)".exec()?
     let _ = sql"INSERT OR IGNORE INTO prefs_text(k,v) VALUES('cf_handle', '')".exec()?
     let _ = sql"INSERT OR IGNORE INTO prefs_text(k,v) VALUES('consolidation_weeks', '9,17,25,33,44')".exec()?
 }
@@ -244,6 +264,8 @@ pub fn load() -> Library needs { sql.Db } fails { sql.Error } {
         checks: sql"SELECT * FROM checks ORDER BY id DESC".query_as<CheckRun>()?
         drills: sql"SELECT * FROM pattern_drills ORDER BY due, card".query_as<PatternDrill>()?
         cf_solved: sql"SELECT handle, contest_id, idx, name, rating, tags, verdict FROM cf_solved ORDER BY rating DESC, contest_id DESC, idx".query_as<CfSolved>()?
+        cf_problems: sql"SELECT contest_id, idx, name, rating, tags FROM cf_problems WHERE rating>0 ORDER BY rating, contest_id DESC, idx".query_as<CfProblem>()?
+        cf_problems_day: get_pref("cf_problems_day", 0).to_i64()
         cf_handle: get_text("cf_handle", "")
     }
 }
@@ -362,6 +384,8 @@ test "migration is additive and idempotent" {
         assert sql"SELECT count(*) FROM checks".scalar<i64>()? == 0
         assert sql"SELECT count(*) FROM pattern_drills".scalar<i64>()? == 0
         assert sql"SELECT count(*) FROM cf_solved".scalar<i64>()? == 0
+        assert sql"SELECT count(*) FROM cf_problems".scalar<i64>()? == 0
+        assert get_pref("cf_problems_day", 1) == 0
     }
 }
 

@@ -293,6 +293,69 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             }
             return
         }
+        .OpenCfQueue => {
+            s.screen = "cf_queue"
+            s.cf_selected = 0
+            s.cf_offset = 0
+            return
+        }
+        .CfTag(text) => {
+            s.cf_tag = move text
+            s.cf_selected = 0
+            s.cf_offset = 0
+            return
+        }
+        .CfSelect(idx) => {
+            s.cf_selected = idx
+            return
+        }
+        .CfMove(delta) => {
+            let items = suggest_cf_problems(s.lib, s.cf_tag)
+            if items.is_empty() { return }
+            let next = s.cf_selected.to_i64() + delta
+            if next < 0 { s.cf_selected = 0 }
+            else if next.to_u64() >= items.len() { s.cf_selected = items.len() - 1 }
+            else { s.cf_selected = next.to_u64() }
+            if s.cf_selected < s.cf_offset { s.cf_offset = (s.cf_selected / 40) * 40 }
+            else if s.cf_selected >= s.cf_offset + 40 { s.cf_offset = (s.cf_selected / 40) * 40 }
+            return
+        }
+        .CfOffset(n) => {
+            s.cf_offset = n
+            s.cf_selected = n
+            return
+        }
+        .CfOpen(idx) => {
+            let items = suggest_cf_problems(s.lib, s.cf_tag)
+            if idx >= items.len() { return }
+            let p = items[idx]
+            let url = cf_problem_url(p.contest_id, p.idx)
+            let cmd = std.sys.argv_command(["xdg-open", move url])
+            let opened: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+            if opened.is_none() { s.status = "Could not open the link with xdg-open." }
+            return
+        }
+        .CfSync => {
+            if !needs_cf_refresh(s.lib.cf_problems_day, s.day, s.lib.cf_problems.len()) {
+                s.status = "CF problemset cache is already up to date for today (${s.lib.cf_problems.len()} problems)."
+                return
+            }
+            let body: Option<str> = try fetch_url("https://codeforces.com/api/problemset.problems")
+            let .Some(text) = body else {
+                s.status = "Could not fetch Codeforces problemset. Check your network."
+                return
+            }
+            let parsed: Option<Vec<CfProblem>> = try parse_cf_problemset(text)
+            let .Some(rows) = parsed else {
+                s.status = "Codeforces returned an unexpected problemset response."
+                return
+            }
+            let count = rows.len()
+            store_cf_problemset(rows, s.day)?
+            s.cf_selected = 0
+            s.cf_offset = 0
+            s.status = "Cached $count Codeforces problems for today."
+        }
         .Pass => {
             save_check(s.lib.cards[s.check_topic].id, s.day, s.check_a, s.check_b, true)?
             s.screen = "list"
@@ -448,6 +511,29 @@ fn run_cf(handle: str) -> u8 needs { sql.Db, std.sys.Process, std.sys.Stdio } fa
     0
 }
 
+fn run_cf_sync(day: i64) -> u8 needs { sql.Db, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError } {
+    let cached_day = get_pref("cf_problems_day", 0).to_i64()
+    let count = sql"SELECT count(*) FROM cf_problems".scalar<i64>()?.to_u64()
+    if !needs_cf_refresh(cached_day, day, count) {
+        std.sys.Stdio.write_out("Cached today ($count problems)\n")?
+        return 0
+    }
+    let body: Option<str> = try fetch_url("https://codeforces.com/api/problemset.problems")
+    let .Some(text) = body else {
+        std.sys.Stdio.eprintln("Could not fetch Codeforces problemset.")
+        return 1
+    }
+    let parsed: Option<Vec<CfProblem>> = try parse_cf_problemset(text)
+    let .Some(rows) = parsed else {
+        std.sys.Stdio.eprintln("Unexpected Codeforces problemset payload.")
+        return 1
+    }
+    let n = rows.len()
+    store_cf_problemset(rows, day)?
+    std.sys.Stdio.write_out("Cached $n problems\n")?
+    0
+}
+
 fn start() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Process, ui.WindowHost } fails { sql.Error, std.sys.IoError } {
     let home = std.os.env("HOME") ?? ""
     let base = std.os.env("XDG_DATA_HOME") ?? ""
@@ -487,7 +573,10 @@ fn start() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, 
             if args[0] == "cf" && args.len() == 2 {
                 return run_cf(args[1])?
             }
-            std.sys.Stdio.write_out("Usage: dsaos [status | import COMPANY CSV | cf HANDLE]\n")?
+            if args[0] == "cf-sync" && args.len() == 1 {
+                return run_cf_sync(s.day)?
+            }
+            std.sys.Stdio.write_out("Usage: dsaos [status | import COMPANY CSV | cf HANDLE | cf-sync]\n")?
             return if args[0] == "--help" { 0 } else { 1 }
         }
         ui.app.run("DSAOS", 1080.0, 680.0, move s, draw,

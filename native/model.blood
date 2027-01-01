@@ -27,7 +27,8 @@ pub enum Msg {
     ToggleExam, StartDrill, DrillFlip, DrillGrade(bool),
     StartMock, MockTick(u64), MockSlot(u64), MockCheck(u64), MockHint, MockSolution,
     MockMinutes(str), MockPattern(str), MockRecord,
-    OpenWeekly, ExportWeekly
+    OpenWeekly, ExportWeekly,
+    OpenCfQueue, CfTag(str), CfSync, CfSelect(u64), CfMove(i64), CfOpen(u64), CfOffset(u64)
 }
 
 pub struct Item {
@@ -95,6 +96,9 @@ pub struct State {
     mock_solution: bool = false
     mock_minutes: str = ""
     mock_pattern: str = ""
+    cf_tag: str = ""
+    cf_selected: u64 = 0
+    cf_offset: u64 = 0
 }
 
 pub fn stage(c: Card) -> str {
