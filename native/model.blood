@@ -31,7 +31,11 @@ pub enum Msg {
     OpenCfQueue, CfTag(str), CfSync, CfSelect(u64), CfMove(i64), CfOpen(u64), CfOffset(u64),
     OpenContest, ContestPlatform(u64), ContestDate(str), ContestName(str),
     ContestSolved(str), ContestRank(str), ContestDelta(str), ContestUnsolved(str),
-    ContestSave, UpsolveDone(i64), OpenUrl(str), ExportJson
+    ContestSave, UpsolveDone(i64), OpenUrl(str), ExportJson,
+    OpenSketch(u64), SketchTool(u64), SketchColor(u64), SketchLabel(str),
+    SketchDown(f64, f64), SketchMove(f64, f64), SketchUp(f64, f64),
+    SketchPlaceLabel, SketchUndo, SketchRedo, SketchClear,
+    SketchExportSvg, SketchExportExcalidraw
 }
 
 pub struct Item {
@@ -109,6 +113,15 @@ pub struct State {
     contest_rank: str = ""
     contest_delta: str = ""
     contest_unsolved: str = ""
+    sketch_card: i64 = 0
+    sketch_tool: u64 = 0
+    sketch_color: u64 = 0
+    sketch_label: str = ""
+    sketch_items: Vec<SketchItem> = []
+    sketch_draft: Option<SketchItem> = .None
+    sketch_undo: Vec<Vec<SketchItem>> = []
+    sketch_redo: Vec<Vec<SketchItem>> = []
+    sketch_dirty_erase: bool = false
 }
 
 pub fn stage(c: Card) -> str {

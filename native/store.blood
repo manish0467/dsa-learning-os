@@ -131,6 +131,13 @@ pub struct Upsolve {
 }
 
 @derive(sql.Row, std.Json)
+pub struct SketchRow {
+    card: i64
+    updated: i64
+    data: str
+}
+
+@derive(sql.Row, std.Json)
 pub struct IntPref {
     k: str
     v: i64
@@ -159,6 +166,7 @@ pub struct WorkspaceExport {
     cf_problems: Vec<CfProblem>
     contests: Vec<Contest>
     upsolves: Vec<Upsolve>
+    sketches: Vec<SketchRow>
     prefs: Vec<IntPref>
     prefs_text: Vec<TextPref>
 }
@@ -177,6 +185,7 @@ pub struct Library {
     cf_problems_day: i64 = 0
     contests: Vec<Contest> = []
     upsolves: Vec<Upsolve> = []
+    sketches: Vec<SketchRow> = []
     cf_handle: str = ""
 }
 
@@ -290,6 +299,11 @@ pub fn migrate() needs { sql.Db } fails { sql.Error } {
             done INTEGER NOT NULL DEFAULT 0,
             day INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS sketches(
+            card INTEGER PRIMARY KEY REFERENCES cards(id),
+            updated INTEGER NOT NULL DEFAULT 0,
+            data TEXT NOT NULL DEFAULT ''
+        );
     """)?
     let has_mock: Option<i64> = try sql"SELECT count(mock) FROM attempts".scalar<i64>()
     if has_mock.is_none() {
@@ -343,6 +357,7 @@ pub fn load() -> Library needs { sql.Db } fails { sql.Error } {
         cf_problems_day: get_pref("cf_problems_day", 0).to_i64()
         contests: sql"SELECT id, day, platform, name, solved, rank, rating_delta FROM contests ORDER BY day DESC, id DESC".query_as<Contest>()?
         upsolves: sql"SELECT id, contest_id, platform, title, link, done, day FROM upsolves ORDER BY done, id".query_as<Upsolve>()?
+        sketches: sql"SELECT card, updated, data FROM sketches ORDER BY updated DESC, card".query_as<SketchRow>()?
         cf_handle: get_text("cf_handle", "")
     }
 }
@@ -448,6 +463,7 @@ pub fn export_workspace_json(day: i64) -> str needs { sql.Db } fails { sql.Error
         cf_problems: move lib.cf_problems
         contests: move lib.contests
         upsolves: move lib.upsolves
+        sketches: move lib.sketches
         prefs: move prefs
         prefs_text: move prefs_text
     }
@@ -500,6 +516,7 @@ test "migration is additive and idempotent" {
         assert sql"SELECT count(*) FROM cf_problems".scalar<i64>()? == 0
         assert sql"SELECT count(*) FROM contests".scalar<i64>()? == 0
         assert sql"SELECT count(*) FROM upsolves".scalar<i64>()? == 0
+        assert sql"SELECT count(*) FROM sketches".scalar<i64>()? == 0
         assert get_pref("cf_problems_day", 1) == 0
     }
 }

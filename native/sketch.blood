@@ -1,0 +1,589 @@
+namespace dsaos
+
+pub const SKETCH_W: f64 = 840.0
+pub const SKETCH_H: f64 = 440.0
+pub const SKETCH_TOOL_PEN: u64 = 0
+pub const SKETCH_TOOL_LINE: u64 = 1
+pub const SKETCH_TOOL_RECT: u64 = 2
+pub const SKETCH_TOOL_ARROW: u64 = 3
+pub const SKETCH_TOOL_TEXT: u64 = 4
+pub const SKETCH_TOOL_ERASE: u64 = 5
+pub const SKETCH_TOOLS: [str; 6] = ["Pen", "Line", "Rect", "Arrow", "Text", "Eraser"]
+pub const SKETCH_COLORS: [str; 5] = ["#dfe2ed", "#7aa2f7", "#4de082", "#f9bd22", "#ff9999"]
+pub const SKETCH_COLOR_NAMES: [str; 5] = ["Ink", "Blue", "Green", "Amber", "Red"]
+
+@derive(std.Json)
+pub struct SketchPt {
+    x: f64
+    y: f64
+}
+
+@derive(std.Json)
+pub struct SketchItem {
+    kind: str
+    color: str
+    width: f64
+    points: Vec<SketchPt>
+    text: str
+}
+
+@derive(std.Json)
+pub struct SketchDoc {
+    version: i64 = 1
+    width: f64 = SKETCH_W
+    height: f64 = SKETCH_H
+    items: Vec<SketchItem> = []
+}
+
+pub fn decode_sketch(raw: str) -> SketchDoc {
+    if raw.trim() == "" { return SketchDoc {} }
+    let parsed: Option<SketchDoc> = try std.json.decode<SketchDoc>(raw)
+    match parsed {
+        .Some(doc) => move doc
+        .None => SketchDoc {}
+    }
+}
+
+pub fn encode_sketch(doc: SketchDoc) -> str {
+    std.json.encode(doc)
+}
+
+pub fn sketch_for(lib: Library, card: i64) -> SketchDoc {
+    for row in lib.sketches {
+        if row.card == card { return decode_sketch(row.data) }
+    }
+    SketchDoc {}
+}
+
+pub fn save_sketch(card: i64, updated: i64, items: Vec<SketchItem>) needs { sql.Db } fails { sql.Error } {
+    let doc = SketchDoc { version: 1, width: SKETCH_W, height: SKETCH_H, items: items.clone() }
+    let data = encode_sketch(doc)
+    let _ = sql"INSERT INTO sketches(card,updated,data) VALUES($card,$updated,$data) ON CONFLICT(card) DO UPDATE SET updated=excluded.updated, data=excluded.data".exec()?
+}
+
+pub fn sketch_hex_color(hex: str, t: Palette) -> ui.Color {
+    if hex == "#7aa2f7" { return t.accent }
+    if hex == "#4de082" { return t.green }
+    if hex == "#f9bd22" { return t.amber }
+    if hex == "#ff9999" { return t.red }
+    if hex.starts_with("#") && hex.len() >= 7 && hex.is_char_boundary(7) {
+        let bytes = std.enc.hex_decode_vec(hex[1..7]) ?? []
+        if bytes.len() == 3 { return ui.Color.srgb(bytes[0], bytes[1], bytes[2], 1.0) }
+    }
+    t.ink
+}
+
+fn f64_abs(v: f64) -> f64 {
+    if v < 0.0 { -v } else { v }
+}
+
+pub fn dist_sq_point_segment(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+    let dx = bx - ax
+    let dy = by - ay
+    let len2 = dx * dx + dy * dy
+    if len2 <= 0.0001 {
+        let ex = px - ax
+        let ey = py - ay
+        return ex * ex + ey * ey
+    }
+    let t = std.num.clamp(((px - ax) * dx + (py - ay) * dy) / len2, 0.0, 1.0)
+    let cx = ax + t * dx
+    let cy = ay + t * dy
+    let ex = px - cx
+    let ey = py - cy
+    ex * ex + ey * ey
+}
+
+pub fn sketch_item_hit(item: SketchItem, px: f64, py: f64, radius: f64) -> bool {
+    let r2 = radius * radius
+    if item.kind == "text" {
+        if item.points.is_empty() { return false }
+        let tx = item.points[0].x
+        let ty = item.points[0].y
+        let w = std.num.max(48.0, item.text.len().to_f64() * 9.5 + 16.0)
+        return px >= tx - 8.0 && px <= tx + w && py >= ty - 8.0 && py <= ty + 28.0
+    }
+    if item.points.is_empty() { return false }
+    if item.kind == "rect" {
+        if item.points.len() < 2 { return false }
+        let x0 = std.num.min(item.points[0].x, item.points[1].x)
+        let x1 = std.num.max(item.points[0].x, item.points[1].x)
+        let y0 = std.num.min(item.points[0].y, item.points[1].y)
+        let y1 = std.num.max(item.points[0].y, item.points[1].y)
+        if dist_sq_point_segment(px, py, x0, y0, x1, y0) <= r2 { return true }
+        if dist_sq_point_segment(px, py, x1, y0, x1, y1) <= r2 { return true }
+        if dist_sq_point_segment(px, py, x1, y1, x0, y1) <= r2 { return true }
+        if dist_sq_point_segment(px, py, x0, y1, x0, y0) <= r2 { return true }
+        return false
+    }
+    if item.points.len() == 1 {
+        let ex = px - item.points[0].x
+        let ey = py - item.points[0].y
+        return ex * ex + ey * ey <= r2
+    }
+    for i in 0..(item.points.len() - 1) {
+        let a = item.points[i]
+        let b = item.points[i + 1]
+        if dist_sq_point_segment(px, py, a.x, a.y, b.x, b.y) <= r2 { return true }
+    }
+    false
+}
+
+pub fn erase_sketch_at(items: Vec<SketchItem>, px: f64, py: f64, radius: f64) -> Option<Vec<SketchItem>> {
+    if items.is_empty() { return .None }
+    let hit: Option<u64> = .None
+    let idx = items.len()
+    while idx > 0 {
+        idx -= 1
+        if sketch_item_hit(items[idx], px, py, radius) {
+            hit = .Some(idx)
+            break
+        }
+    }
+    let .Some(drop_idx) = hit else { return .None }
+    let out: Vec<SketchItem> = []
+    for i in 0..items.len() {
+        if i != drop_idx { out.push(items[i].clone()) }
+    }
+    .Some(move out)
+}
+
+pub fn arrow_wings(x0: f64, y0: f64, x1: f64, y1: f64) -> (SketchPt, SketchPt) {
+    let dx = x1 - x0
+    let dy = y1 - y0
+    let len = std.f64.sqrt(dx * dx + dy * dy)
+    if len <= 0.001 {
+        return (SketchPt { x: x1, y: y1 }, SketchPt { x: x1, y: y1 })
+    }
+    let ux = dx / len
+    let uy = dy / len
+    let head = std.num.min(14.0, len * 0.4)
+    let wing = head * 0.52
+    let bx = x1 - ux * head
+    let by = y1 - uy * head
+    let w1 = SketchPt { x: bx - uy * wing, y: by + ux * wing }
+    let w2 = SketchPt { x: bx + uy * wing, y: by - ux * wing }
+    (move w1, move w2)
+}
+
+fn xml_escape(s: str) -> str {
+    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
+fn fmt_num(v: f64) -> str {
+    let tenths = (v * 10.0).to_i64()
+    let neg = tenths < 0
+    let abs = if neg { -tenths } else { tenths }
+    let whole = abs / 10
+    let frac = abs % 10
+    let sign = if neg && abs > 0 { "-" } else { "" }
+    if frac == 0 { "$sign$whole" } else { "$sign$whole.$frac" }
+}
+
+pub fn export_sketch_svg_str(doc: SketchDoc) -> str {
+    let lines: Vec<str> = []
+    let w = fmt_num(doc.width)
+    let h = fmt_num(doc.height)
+    lines.push("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$w\" height=\"$h\" viewBox=\"0 0 $w $h\">")
+    lines.push("  <rect width=\"100%\" height=\"100%\" fill=\"#0f131b\"/>")
+    for item in doc.items {
+        let col = xml_escape(item.color)
+        let sw = fmt_num(if item.width > 0.0 { item.width } else { 2.5 })
+        if item.kind == "pen" && !item.points.is_empty() {
+            let pts: Vec<str> = []
+            for p in item.points {
+                pts.push("${fmt_num(p.x)},${fmt_num(p.y)}")
+            }
+            if pts.len() == 1 {
+                let p = item.points[0]
+                lines.push("  <circle cx=\"${fmt_num(p.x)}\" cy=\"${fmt_num(p.y)}\" r=\"$sw\" fill=\"$col\"/>")
+            } else {
+                let joined = std.text.join(pts, " ")
+                lines.push("  <polyline fill=\"none\" stroke=\"$col\" stroke-width=\"$sw\" stroke-linecap=\"round\" stroke-linejoin=\"round\" points=\"$joined\"/>")
+            }
+        } else if item.kind == "line" && item.points.len() >= 2 {
+            let a = item.points[0]
+            let b = item.points[1]
+            lines.push("  <line x1=\"${fmt_num(a.x)}\" y1=\"${fmt_num(a.y)}\" x2=\"${fmt_num(b.x)}\" y2=\"${fmt_num(b.y)}\" stroke=\"$col\" stroke-width=\"$sw\" stroke-linecap=\"round\"/>")
+        } else if item.kind == "rect" && item.points.len() >= 2 {
+            let a = item.points[0]
+            let b = item.points[1]
+            let rx = fmt_num(std.num.min(a.x, b.x))
+            let ry = fmt_num(std.num.min(a.y, b.y))
+            let rw = fmt_num(f64_abs(b.x - a.x))
+            let rh = fmt_num(f64_abs(b.y - a.y))
+            lines.push("  <rect x=\"$rx\" y=\"$ry\" width=\"$rw\" height=\"$rh\" fill=\"none\" stroke=\"$col\" stroke-width=\"$sw\" rx=\"3\"/>")
+        } else if item.kind == "arrow" && item.points.len() >= 2 {
+            let a = item.points[0]
+            let b = item.points[1]
+            let (w1, w2) = arrow_wings(a.x, a.y, b.x, b.y)
+            lines.push("  <line x1=\"${fmt_num(a.x)}\" y1=\"${fmt_num(a.y)}\" x2=\"${fmt_num(b.x)}\" y2=\"${fmt_num(b.y)}\" stroke=\"$col\" stroke-width=\"$sw\" stroke-linecap=\"round\"/>")
+            lines.push("  <polygon points=\"${fmt_num(b.x)},${fmt_num(b.y)} ${fmt_num(w1.x)},${fmt_num(w1.y)} ${fmt_num(w2.x)},${fmt_num(w2.y)}\" fill=\"$col\"/>")
+        } else if item.kind == "text" && !item.points.is_empty() && item.text != "" {
+            let p = item.points[0]
+            let body = xml_escape(item.text)
+            lines.push("  <text x=\"${fmt_num(p.x)}\" y=\"${fmt_num(p.y + 15.0)}\" fill=\"$col\" font-family=\"sans-serif\" font-size=\"15\">$body</text>")
+        }
+    }
+    lines.push("</svg>\n")
+    std.text.join(lines, "\n")
+}
+
+fn json_quote(s: str) -> str {
+    std.json.encode(s)
+}
+
+pub fn export_sketch_excalidraw_str(doc: SketchDoc, updated_ms: i64) -> str {
+    let elems: Vec<str> = []
+    let idx: i64 = 0
+    for item in doc.items {
+        idx += 1
+        let eid = "dsaos-$idx"
+        let seed = idx * 131 + 17
+        let col = json_quote(item.color)
+        let sw = fmt_num(if item.width > 0.0 { item.width } else { 2.0 })
+        if item.kind == "pen" && !item.points.is_empty() {
+            let min_x = item.points[0].x
+            let max_x = item.points[0].x
+            let min_y = item.points[0].y
+            let max_y = item.points[0].y
+            for p in item.points {
+                if p.x < min_x { min_x = p.x }
+                if p.x > max_x { max_x = p.x }
+                if p.y < min_y { min_y = p.y }
+                if p.y > max_y { max_y = p.y }
+            }
+            let rel: Vec<str> = []
+            for p in item.points {
+                rel.push("[${fmt_num(p.x - min_x)},${fmt_num(p.y - min_y)}]")
+            }
+            let pts_json = std.text.join(rel, ",")
+            elems.push("{\"id\":\"$eid\",\"type\":\"freedraw\",\"x\":${fmt_num(min_x)},\"y\":${fmt_num(min_y)},\"width\":${fmt_num(std.num.max(1.0, max_x - min_x))},\"height\":${fmt_num(std.num.max(1.0, max_y - min_y))},\"angle\":0,\"strokeColor\":$col,\"backgroundColor\":\"transparent\",\"fillStyle\":\"solid\",\"strokeWidth\":$sw,\"strokeStyle\":\"solid\",\"roughness\":0,\"opacity\":100,\"groupIds\":[],\"frameId\":null,\"roundness\":null,\"seed\":$seed,\"version\":1,\"versionNonce\":$seed,\"isDeleted\":false,\"boundElements\":null,\"updated\":$updated_ms,\"link\":null,\"locked\":false,\"points\":[$pts_json],\"pressures\":[],\"simulatePressure\":true,\"lastCommittedPoint\":null}")
+        } else if item.kind == "line" && item.points.len() >= 2 {
+            let a = item.points[0]
+            let b = item.points[1]
+            let dx = b.x - a.x
+            let dy = b.y - a.y
+            elems.push("{\"id\":\"$eid\",\"type\":\"line\",\"x\":${fmt_num(a.x)},\"y\":${fmt_num(a.y)},\"width\":${fmt_num(f64_abs(dx))},\"height\":${fmt_num(f64_abs(dy))},\"angle\":0,\"strokeColor\":$col,\"backgroundColor\":\"transparent\",\"fillStyle\":\"solid\",\"strokeWidth\":$sw,\"strokeStyle\":\"solid\",\"roughness\":0,\"opacity\":100,\"groupIds\":[],\"frameId\":null,\"roundness\":{\"type\":2},\"seed\":$seed,\"version\":1,\"versionNonce\":$seed,\"isDeleted\":false,\"boundElements\":null,\"updated\":$updated_ms,\"link\":null,\"locked\":false,\"points\":[[0,0],[${fmt_num(dx)},${fmt_num(dy)}]],\"lastCommittedPoint\":null,\"startBinding\":null,\"endBinding\":null,\"startArrowhead\":null,\"endArrowhead\":null}")
+        } else if item.kind == "rect" && item.points.len() >= 2 {
+            let a = item.points[0]
+            let b = item.points[1]
+            let rx = std.num.min(a.x, b.x)
+            let ry = std.num.min(a.y, b.y)
+            let rw = std.num.max(1.0, f64_abs(b.x - a.x))
+            let rh = std.num.max(1.0, f64_abs(b.y - a.y))
+            elems.push("{\"id\":\"$eid\",\"type\":\"rectangle\",\"x\":${fmt_num(rx)},\"y\":${fmt_num(ry)},\"width\":${fmt_num(rw)},\"height\":${fmt_num(rh)},\"angle\":0,\"strokeColor\":$col,\"backgroundColor\":\"transparent\",\"fillStyle\":\"solid\",\"strokeWidth\":$sw,\"strokeStyle\":\"solid\",\"roughness\":0,\"opacity\":100,\"groupIds\":[],\"frameId\":null,\"roundness\":{\"type\":3},\"seed\":$seed,\"version\":1,\"versionNonce\":$seed,\"isDeleted\":false,\"boundElements\":null,\"updated\":$updated_ms,\"link\":null,\"locked\":false}")
+        } else if item.kind == "arrow" && item.points.len() >= 2 {
+            let a = item.points[0]
+            let b = item.points[1]
+            let dx = b.x - a.x
+            let dy = b.y - a.y
+            elems.push("{\"id\":\"$eid\",\"type\":\"arrow\",\"x\":${fmt_num(a.x)},\"y\":${fmt_num(a.y)},\"width\":${fmt_num(f64_abs(dx))},\"height\":${fmt_num(f64_abs(dy))},\"angle\":0,\"strokeColor\":$col,\"backgroundColor\":\"transparent\",\"fillStyle\":\"solid\",\"strokeWidth\":$sw,\"strokeStyle\":\"solid\",\"roughness\":0,\"opacity\":100,\"groupIds\":[],\"frameId\":null,\"roundness\":{\"type\":2},\"seed\":$seed,\"version\":1,\"versionNonce\":$seed,\"isDeleted\":false,\"boundElements\":null,\"updated\":$updated_ms,\"link\":null,\"locked\":false,\"points\":[[0,0],[${fmt_num(dx)},${fmt_num(dy)}]],\"lastCommittedPoint\":null,\"startBinding\":null,\"endBinding\":null,\"startArrowhead\":null,\"endArrowhead\":\"arrow\",\"elbowed\":false}")
+        } else if item.kind == "text" && !item.points.is_empty() && item.text != "" {
+            let p = item.points[0]
+            let tw = std.num.max(24.0, item.text.len().to_f64() * 10.5)
+            let qtxt = json_quote(item.text)
+            elems.push("{\"id\":\"$eid\",\"type\":\"text\",\"x\":${fmt_num(p.x)},\"y\":${fmt_num(p.y)},\"width\":${fmt_num(tw)},\"height\":24,\"angle\":0,\"strokeColor\":$col,\"backgroundColor\":\"transparent\",\"fillStyle\":\"solid\",\"strokeWidth\":1,\"strokeStyle\":\"solid\",\"roughness\":0,\"opacity\":100,\"groupIds\":[],\"frameId\":null,\"roundness\":null,\"seed\":$seed,\"version\":1,\"versionNonce\":$seed,\"isDeleted\":false,\"boundElements\":null,\"updated\":$updated_ms,\"link\":null,\"locked\":false,\"text\":$qtxt,\"fontSize\":18,\"fontFamily\":1,\"textAlign\":\"left\",\"verticalAlign\":\"top\",\"containerId\":null,\"originalText\":$qtxt,\"autoResize\":true,\"lineHeight\":1.25}")
+        }
+    }
+    let body = std.text.join(elems, ",\n    ")
+    let raw = "{\"type\":\"excalidraw\",\"version\":2,\"source\":\"https://dsaos.local\",\"elements\":[\n    $body\n  ],\"appState\":{\"gridSize\":null,\"viewBackgroundColor\":\"#0f131b\"},\"files\":{}}"
+    let pretty: Option<str> = try std.json.format_pretty(raw)
+    pretty ?? move raw
+}
+
+pub fn safe_sketch_slug(raw: str) -> str {
+    let s = slug(raw)
+    if s != "" { return move s }
+    let cleaned = std.text.ascii_lower_str(raw.trim()).replace(" ", "-")
+    let out = ""
+    for c in cleaned.chars() {
+        if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' {
+            out.push_byte(c.to_u8())
+        }
+    }
+    if out == "" { "sketch" } else { move out }
+}
+
+pub fn export_sketch_svg_and_png(home: str, card_slug: str, doc: SketchDoc) -> (str, Option<str>) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let dir = "$home/Documents/dsaos/sketches"
+    std.sys.Fs.make_dir_all(dir)?
+    let base = safe_sketch_slug(card_slug)
+    let svg_path = "$dir/$base.svg"
+    let png_path = "$dir/$base.png"
+    std.sys.write_text(svg_path, export_sketch_svg_str(doc))?
+    let rsvg = std.sys.argv_command(["rsvg-convert", "-o", png_path.clone(), svg_path.clone()])
+    let ok_rsvg: Option<std.sys.Output> = try std.sys.Process.run(rsvg)
+    if ok_rsvg.is_some() {
+        return (move svg_path, .Some(move png_path))
+    }
+    let magick = std.sys.argv_command(["magick", svg_path.clone(), png_path.clone()])
+    let ok_magick: Option<std.sys.Output> = try std.sys.Process.run(magick)
+    if ok_magick.is_some() {
+        return (move svg_path, .Some(move png_path))
+    }
+    (move svg_path, .None)
+}
+
+pub fn export_sketch_excalidraw_file(home: str, card_slug: str, doc: SketchDoc, updated_ms: i64) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = "$home/Documents/dsaos/sketches"
+    std.sys.Fs.make_dir_all(dir)?
+    let base = safe_sketch_slug(card_slug)
+    let path = "$dir/$base.excalidraw"
+    let content = export_sketch_excalidraw_str(doc, updated_ms)
+    std.sys.write_text(path, "$content\n")?
+    move path
+}
+
+struct RenderSeg {
+    ax: f32
+    ay: f32
+    bx: f32
+    by: f32
+    ink: ui.Color
+    width: f32
+}
+
+struct RenderTri {
+    ax: f32
+    ay: f32
+    bx: f32
+    by: f32
+    cx: f32
+    cy: f32
+    ink: ui.Color
+}
+
+fn push_item_geometry(item: SketchItem, t: Palette, sx: f32, sy: f32, mut segs: Vec<RenderSeg>, mut tris: Vec<RenderTri>) {
+    let ink = sketch_hex_color(item.color, t)
+    let w = if item.width > 0.0 { item.width.to_f32() } else { 2.5f32 }
+    if item.kind == "pen" && !item.points.is_empty() {
+        if item.points.len() == 1 {
+            let ax = item.points[0].x.to_f32() * sx
+            let ay = item.points[0].y.to_f32() * sy
+            segs.push(RenderSeg { ax, ay, bx: ax + 1.5, by: ay + 0.5, ink, width: w })
+            return
+        }
+        for i in 0..(item.points.len() - 1) {
+            let a = item.points[i]
+            let b = item.points[i + 1]
+            segs.push(RenderSeg { ax: a.x.to_f32() * sx, ay: a.y.to_f32() * sy, bx: b.x.to_f32() * sx, by: b.y.to_f32() * sy, ink, width: w })
+        }
+    } else if item.kind == "line" && item.points.len() >= 2 {
+        let a = item.points[0]
+        let b = item.points[1]
+        segs.push(RenderSeg { ax: a.x.to_f32() * sx, ay: a.y.to_f32() * sy, bx: b.x.to_f32() * sx, by: b.y.to_f32() * sy, ink, width: w })
+    } else if item.kind == "rect" && item.points.len() >= 2 {
+        let a = item.points[0]
+        let b = item.points[1]
+        let x0 = std.num.min(a.x, b.x).to_f32() * sx
+        let y0 = std.num.min(a.y, b.y).to_f32() * sy
+        let x1 = std.num.max(a.x, b.x).to_f32() * sx
+        let y1 = std.num.max(a.y, b.y).to_f32() * sy
+        segs.push(RenderSeg { ax: x0, ay: y0, bx: x1, by: y0, ink, width: w })
+        segs.push(RenderSeg { ax: x1, ay: y0, bx: x1, by: y1, ink, width: w })
+        segs.push(RenderSeg { ax: x1, ay: y1, bx: x0, by: y1, ink, width: w })
+        segs.push(RenderSeg { ax: x0, ay: y1, bx: x0, by: y0, ink, width: w })
+    } else if item.kind == "arrow" && item.points.len() >= 2 {
+        let a = item.points[0]
+        let b = item.points[1]
+        let (w1, w2) = arrow_wings(a.x, a.y, b.x, b.y)
+        let bx = b.x.to_f32() * sx
+        let by = b.y.to_f32() * sy
+        segs.push(RenderSeg { ax: a.x.to_f32() * sx, ay: a.y.to_f32() * sy, bx, by, ink, width: w })
+        tris.push(RenderTri { ax: bx, ay: by, bx: w1.x.to_f32() * sx, by: w1.y.to_f32() * sy, cx: w2.x.to_f32() * sx, cy: w2.y.to_f32() * sy, ink })
+    }
+}
+
+pub fn draw_sketch_stage<M>(
+    items: Vec<SketchItem>,
+    draft: Option<SketchItem>,
+    t: Palette,
+    cw: f32,
+    ch: f32,
+    mut v: ui.View<M>,
+    on_down: (f64, f64) -> M,
+    on_move: (f64, f64) -> M,
+    on_up: (f64, f64) -> M,
+) {
+    let sx = cw / SKETCH_W.to_f32()
+    let sy = ch / SKETCH_H.to_f32()
+    let segs: Vec<RenderSeg> = []
+    let tris: Vec<RenderTri> = []
+    for item in items {
+        push_item_geometry(item, t, sx, sy, mut segs, mut tris)
+    }
+    if draft is .Some(d) {
+        push_item_geometry(d, t, sx, sy, mut segs, mut tris)
+    }
+
+    let bg_st = v.style(ui.Style {
+        bg: .Some(t.bg), border_w: 1.0, border: .Some(t.border_strong), radius: 8.0
+    })
+    let layer_st = v.style(ui.Style { bg: .None })
+    let sz = ui.Size { w: cw, h: ch }
+
+    v.stack("sketch-stage", ui.Box { w: ui.Sizing.fixed(cw), h: ui.Sizing.fixed(ch), style: bg_st }) { mut v =>
+        // Chunk strokes into layers of <= 200 segments so we stay under CTX_STROKES (256) with zero drops.
+        let total_segs = segs.len()
+        let layers: u64 = if total_segs == 0 { 1 } else { (total_segs + 199) / 200 }
+        for layer in 0..layers {
+            let from = layer * 200
+            let to = std.num.min(total_segs, from + 200)
+            let is_last = layer + 1 == layers
+            v.canvas_static_styled("sk-layer-$layer", sz, layer_st) { mut ctx =>
+                for i in from..to {
+                    let sg = segs[i]
+                    let st = ui.canvas.StrokeStyle { width: sg.width, ink: sg.ink }
+                    ctx.line(ui.canvas.Pt.new(sg.ax, sg.ay), ui.canvas.Pt.new(sg.bx, sg.by), st)
+                }
+                if is_last {
+                    for tr in tris {
+                        ctx.tri_solid(
+                            ui.canvas.Pt.new(tr.ax, tr.ay),
+                            ui.canvas.Pt.new(tr.bx, tr.by),
+                            ui.canvas.Pt.new(tr.cx, tr.cy),
+                            tr.ink, 0u32
+                        )
+                    }
+                }
+            }
+        }
+        // Render text labels as stacked positioned labels over the canvas.
+        let ti: u64 = 0
+        for item in items {
+            if item.kind == "text" && !item.points.is_empty() && item.text != "" {
+                let px = std.num.clamp(item.points[0].x.to_f32() * sx, 0.0f32, std.num.max(0.0f32, cw - 20.0))
+                let py = std.num.clamp(item.points[0].y.to_f32() * sy, 0.0f32, std.num.max(0.0f32, ch - 20.0))
+                let ink = sketch_hex_color(item.color, t)
+                let st = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(14.5, ui.FACE_MEDIUM) })
+                v.row("sk-txt-$ti", ui.Box { pad: ui.Insets { left: px, top: py } }) { mut v =>
+                    v.label_styled(item.text, st)
+                }
+                ti += 1
+            }
+        }
+        // Top-most transparent interactive surface captures all pointer drags cleanly.
+        v.rect("sk-hit", ui.Box { w: .Fill, h: .Fill, style: layer_st })
+        v.on_drag({ ev =>
+            let rx = if ev.rect.w > 0.0 { std.num.clamp(ev.x - ev.rect.x, 0.0f32, ev.rect.w) / ev.rect.w } else { 0.0f32 }
+            let ry = if ev.rect.h > 0.0 { std.num.clamp(ev.y - ev.rect.y, 0.0f32, ev.rect.h) / ev.rect.h } else { 0.0f32 }
+            let lx = rx.to_f64() * SKETCH_W
+            let ly = ry.to_f64() * SKETCH_H
+            match ev.kind {
+                .Start => .Some(on_down(lx, ly))
+                .Move => .Some(on_move(lx, ly))
+                .End | .Cancel => .Some(on_up(lx, ly))
+            }
+        })
+    }
+}
+
+enum CanvasTestMsg {
+    Down(f64, f64)
+    Move(f64, f64)
+    Up(f64, f64)
+}
+
+struct CanvasTestApp {
+    items: Vec<SketchItem> = []
+    draft: Option<SketchItem> = .None
+    events: u64 = 0
+}
+
+fn draw_canvas_test(a: CanvasTestApp, mut v: ui.View<CanvasTestMsg>) {
+    let t = Palette {}
+    draw_sketch_stage(
+        a.items, a.draft, t, 840.0, 440.0, mut v,
+        |x, y| CanvasTestMsg.Down(x, y),
+        |x, y| CanvasTestMsg.Move(x, y),
+        |x, y| CanvasTestMsg.Up(x, y),
+    )
+}
+
+fn on_canvas_test(mut a: CanvasTestApp, move msg: CanvasTestMsg, move cmds: ui.Cmds<CanvasTestMsg>) -> ui.Cmds<CanvasTestMsg> {
+    a.events += 1
+    match move msg {
+        .Down(x, y) => a.draft = .Some(SketchItem { kind: "pen", color: "#dfe2ed", width: 2.5, points: [SketchPt { x, y }], text: "" })
+        .Move(x, y) => {
+            if std.mem.replace(mut a.draft, .None) is .Some(d) {
+                let cur = d.clone()
+                cur.points.push(SketchPt { x, y })
+                a.draft = .Some(move cur)
+            }
+        }
+        .Up(x, y) => {
+            if std.mem.replace(mut a.draft, .None) is .Some(d) {
+                let cur = d.clone()
+                cur.points.push(SketchPt { x, y })
+                a.items.push(move cur)
+            }
+        }
+    }
+    move cmds
+}
+
+test "sketch pad stores JSON, erases, exports SVG/PNG/Excalidraw, and draws interactively on ui.canvas" {
+    let items: Vec<SketchItem> = [
+        SketchItem { kind: "pen", color: "#dfe2ed", width: 2.5, points: [SketchPt { x: 10.0, y: 10.0 }, SketchPt { x: 40.0, y: 25.0 }, SketchPt { x: 80.0, y: 40.0 }], text: "" },
+        SketchItem { kind: "line", color: "#7aa2f7", width: 2.5, points: [SketchPt { x: 100.0, y: 20.0 }, SketchPt { x: 200.0, y: 20.0 }], text: "" },
+        SketchItem { kind: "rect", color: "#4de082", width: 2.5, points: [SketchPt { x: 50.0, y: 80.0 }, SketchPt { x: 160.0, y: 150.0 }], text: "" },
+        SketchItem { kind: "arrow", color: "#f9bd22", width: 2.5, points: [SketchPt { x: 160.0, y: 115.0 }, SketchPt { x: 260.0, y: 115.0 }], text: "" },
+        SketchItem { kind: "text", color: "#ff9999", width: 2.0, points: [SketchPt { x: 60.0, y: 105.0 }], text: "dp[i] < dp[j]" }
+    ]
+
+    // SQLite JSON persistence round-trip
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        setup()?
+        let cid = add("Problem", "Two Sum", "two-sum", "W06 Arrays", "Easy")?
+        save_sketch(cid, 20878, items)?
+        let loaded = sketch_for(load()?, cid)
+        assert loaded.items.len() == 5
+        assert loaded.items[4].text == "dp[i] < dp[j]"
+
+        // Eraser hit test removes matching stroke (text label at 60,105)
+        let .Some(erased) = erase_sketch_at(loaded.items, 75.0, 110.0, 14.0) else { assert false; return }
+        assert erased.len() == 4
+        // Miss far away
+        assert erase_sketch_at(erased, 800.0, 400.0, 14.0).is_none()
+
+        // SVG & PNG & Excalidraw exports
+        let svg = export_sketch_svg_str(loaded)
+        assert svg.contains("<svg ") && svg.contains("<polyline") && svg.contains("<polygon") && svg.contains("dp[i] &lt; dp[j]")
+
+        let exc = export_sketch_excalidraw_str(loaded, 1700000000000)
+        let cur = std.json.Cursor.new(std.bytes.of_str(exc))
+        assert cur.field("type")?.as_str()? == "excalidraw"
+        assert cur.field("version")?.as_i64()? == 2
+        let el_cur = cur.field("elements")?
+        let count: u64 = 0
+        while el_cur.next_elem()? is .Some(_) { count += 1 }
+        assert count == 5
+
+        let td = std.r#test.TempDir.with_prefix("dsaos-sketch-")?
+        defer { let _ = try td.close() }
+        let (svg_path, png_opt) = export_sketch_svg_and_png(td.path(), "two-sum", loaded)?
+        assert std.sys.Fs.exists(svg_path)?
+        if png_opt is .Some(png_path) {
+            let png_bytes = std.sys.Fs.read(png_path)?
+            assert png_bytes.len() > 16
+            assert png_bytes[0] == 0x89u8 && png_bytes[1] == 0x50u8 && png_bytes[2] == 0x4eu8 && png_bytes[3] == 0x47u8
+        }
+        let exc_path = export_sketch_excalidraw_file(td.path(), "two-sum", loaded, 1700000000000)?
+        assert std.sys.Fs.exists(exc_path)?
+    }
+
+    // Verify real interactive drag + GPU canvas strokes + paint_text in Blood headless UI Scene
+    let scene = ui.Scene.open<CanvasTestMsg>(256, 900.0, 500.0)
+    let shell = ui.FakeShell {}
+    let text = ui.OutlineText {}
+    let app = CanvasTestApp { items: move items }
+    let _ = scene.step_outline_with(app, mut shell, text, draw_canvas_test)
+    assert shell.strokes > 0
+    assert shell.runs > 0
+    scene.input_with(mut app, ui.Input.Down { x: 120.0, y: 120.0 }, draw_canvas_test, on_canvas_test)
+    scene.input_with(mut app, ui.Input.Move { x: 180.0, y: 160.0 }, draw_canvas_test, on_canvas_test)
+    scene.input_with(mut app, ui.Input.Up { x: 220.0, y: 200.0 }, draw_canvas_test, on_canvas_test)
+    assert app.events >= 3
+    assert app.items.len() == 6
+}

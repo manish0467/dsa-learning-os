@@ -354,7 +354,10 @@ fn detail_body(s: State, i: u64, mut v: ui.View<Msg>, inspector: bool) {
     // Primary actions
     v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
         action(c, i, t, true, mut v)
-        if c.kind == "Problem" { button(mut v, t, "visit", "LeetCode", false, .Visit(i)) }
+        if c.kind == "Problem" {
+            button(mut v, t, "visit", "LeetCode", false, .Visit(i))
+            button(mut v, t, "sketch", "Sketch  Ctrl+B", false, .OpenSketch(i))
+        }
         if c.kind == "Problem" && redo_due(s.lib, c.id, s.day) {
             button(mut v, t, "redo-ok", "Redo done", true, .RedoOk(i))
             button(mut v, t, "redo-fail", "Redo missed", false, .RedoFail(i))
@@ -1087,6 +1090,7 @@ fn shortcuts(s: State, mut v: ui.View<Msg>) {
         mono(mut v, "Ctrl+K       Open weekly review (Ctrl+S exports Markdown)", t.ink, 12.5)
         mono(mut v, "Ctrl+P       Open Codeforces practice queue (Enter opens in browser)", t.ink, 12.5)
         mono(mut v, "Ctrl+O       Log a contest & add unsolved problems to upsolve queue", t.ink, 12.5)
+        mono(mut v, "Ctrl+B       Open problem sketch pad (Ctrl+Z undo, Ctrl+Y redo)", t.ink, 12.5)
         mono(mut v, "Ctrl+F       Focus search", t.ink, 12.5)
         mono(mut v, "Ctrl+N       Add item or import CSV", t.ink, 12.5)
         mono(mut v, "Ctrl+Enter   Open first result, undo solve, submit form", t.ink, 12.5)
@@ -1519,6 +1523,78 @@ fn contest_screen(s: State, mut v: ui.View<Msg>) {
     }
 }
 
+fn sketch_pad_widget(s: State, mut v: ui.View<Msg>, canvas_w: f32, canvas_h: f32) {
+    let t = s.t
+    let spec = field(mut v, t)
+    let card_st = v.style(ui.Style {
+        bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), radius: 10.0,
+        pad: ui.Insets.all(12.0)
+    })
+    let shell = v.style(ui.Style {
+        bg: .Some(t.panel), border_w: 1.0, border: .Some(t.border), radius: 7.0,
+        pad: ui.Insets.all(2.5)
+    })
+    v.col("sketch-pad", ui.Box { gap: 9.0, style: card_st }) { mut v =>
+        v.row("sk-tools", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            v.row("sk-tool-seg", ui.Box { w: .Hug, gap: 2.0, align: .Center, style: shell }) { mut v =>
+                for i in 0..6u64 {
+                    let active = s.sketch_tool == i
+                    seg_btn(mut v, t, "skt$i", SKETCH_TOOLS[i], active, if active { t.accent } else { t.dim }, .SketchTool(i))
+                }
+            }
+            v.row("sk-col-seg", ui.Box { w: .Hug, gap: 2.0, align: .Center, style: shell }) { mut v =>
+                for i in 0..5u64 {
+                    let active = s.sketch_color == i
+                    let col = sketch_hex_color(SKETCH_COLORS[i], t)
+                    seg_btn(mut v, t, "skc$i", SKETCH_COLOR_NAMES[i], active, col, .SketchColor(i))
+                }
+            }
+            v.spacer("skt-sp", .Fill, .Hug)
+            mono(mut v, "${s.sketch_items.len()} item(s)", t.dim, 11.5)
+        }
+        v.row("sk-actions", ui.Box { gap: 7.0, align: .Center }) { mut v =>
+            button(mut v, t, "sk-undo", "Undo  Ctrl+Z", false, .SketchUndo)
+            button(mut v, t, "sk-redo", "Redo  Ctrl+Y", false, .SketchRedo)
+            button(mut v, t, "sk-clear", "Clear", false, .SketchClear)
+            v.spacer("ska-sp", .Fill, .Hug)
+            button(mut v, t, "sk-svg", "Export SVG/PNG", false, .SketchExportSvg)
+            button(mut v, t, "sk-exc", "Export .excalidraw", true, .SketchExportExcalidraw)
+        }
+        if s.sketch_tool == SKETCH_TOOL_TEXT {
+            v.row("sk-label-row", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                v.field("sk-label", "Type text label, then click canvas or press Place", s.sketch_label, spec, { move value => .SketchLabel(move value) })
+                button(mut v, t, "sk-place", "Place label", true, .SketchPlaceLabel)
+            }
+        }
+        draw_sketch_stage(
+            s.sketch_items, s.sketch_draft, t, canvas_w, canvas_h, mut v,
+            |x, y| Msg.SketchDown(x, y),
+            |x, y| Msg.SketchMove(x, y),
+            |x, y| Msg.SketchUp(x, y),
+        )
+    }
+}
+
+fn sketch_screen(s: State, mut v: ui.View<Msg>) {
+    let t = s.t
+    if card_index(s.lib, s.sketch_card) is .Some(ci) {
+        let c = s.lib.cards[ci]
+        v.row("sk-hdr", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            bold_text(mut v, c.title, t.ink, 17.0)
+            if c.level != "" {
+                let lc = level_color(c.level, t)
+                pill(mut v, "sk-lvl", c.level, lc, ui.Color.mix_srgb(t.bg, lc, 0.16), ui.Color.mix_srgb(t.bg, lc, 0.38), 11.0, false)
+            }
+            v.spacer("skh-sp", .Fill, .Hug)
+            button(mut v, t, "sk-lc", "LeetCode", false, .Visit(ci))
+            button(mut v, t, "sk-log", if c.solved > 0 { "Undo solve" } else { "Log solve" }, false, if c.solved > 0 { .Solve(ci) } else { .Log(ci) })
+        }
+    }
+    let avail = std.num.max(480.0f32, std.num.min(SKETCH_W.to_f32(), v.width() - 280.0))
+    let h = avail * (SKETCH_H.to_f32() / SKETCH_W.to_f32())
+    sketch_pad_widget(s, mut v, avail, h)
+}
+
 // ─── Main Column (Shared across all 3 Layouts) ──────────────────────────────
 
 fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cockpit_mode: bool) {
@@ -1532,7 +1608,7 @@ fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cock
         v.row("heading", ui.Box { align: .Center, gap: 9.0 }) { mut v =>
             if !list { button(mut v, t, "back", "Back", false, .Back) }
             else if !full && !cockpit_mode { button(mut v, t, "menu", "Menu", false, .Help) }
-            bold_text(mut v, if s.screen == "help" { "Shortcuts" } else if s.screen == "drill" { "Pattern drill" } else if s.screen == "mock" { "Mock interview" } else if s.screen == "weekly" { "Weekly review" } else if s.screen == "cf_queue" { "CF practice queue" } else if s.screen == "contest" { "Contest log" } else { PAGES[s.page] }, t.ink, 22.0)
+            bold_text(mut v, if s.screen == "help" { "Shortcuts" } else if s.screen == "drill" { "Pattern drill" } else if s.screen == "mock" { "Mock interview" } else if s.screen == "weekly" { "Weekly review" } else if s.screen == "cf_queue" { "CF practice queue" } else if s.screen == "contest" { "Contest log" } else if s.screen == "sketch" { "Sketch pad" } else { PAGES[s.page] }, t.ink, 22.0)
             if list && (s.page == PAGE_PRACTICE || s.page == PAGE_COMPANIES) {
                 pill(mut v, "meta", "Problems: ${s.rows.len()} · Unsolved first", t.dim, t.panel, t.border, 11.5, true)
             }
@@ -1586,6 +1662,7 @@ fn main_column(s: State, mut v: ui.View<Msg>, full: bool, split_mode: bool, cock
                 else if s.screen == "weekly" { weekly_screen(s, mut v) }
                 else if s.screen == "cf_queue" { cf_queue_screen(s, mut v) }
                 else if s.screen == "contest" { contest_screen(s, mut v) }
+                else if s.screen == "sketch" { sketch_screen(s, mut v) }
                 else if s.screen == "detail" { detail(s, mut v) }
                 else if s.page == PAGE_ACTIVITY { activity(s, mut v) }
                 else { queue(s, mut v, split_mode) }
@@ -1611,6 +1688,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'k' }, cmd, .OpenWeekly)
     v.key(.Char { ch: 'p' }, cmd, .OpenCfQueue)
     v.key(.Char { ch: 'o' }, cmd, .OpenContest)
+    v.key(.Char { ch: 'b' }, cmd, .OpenSketch(s.selected))
     v.key(.F { n: 1 }, ui.Mods {}, .Help)
     v.key(.Escape, ui.Mods {}, .Back)
     for i in 0..PAGE_COUNT { v.key(.Char { ch: 49u32 + i.to_u32() }, cmd, .Page(i)) }
@@ -1641,6 +1719,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     }
     if s.screen == "contest" {
         v.key(.Enter, cmd, .ContestSave)
+    }
+    if s.screen == "sketch" {
+        v.key(.Char { ch: 'z' }, cmd, .SketchUndo)
+        v.key(.Char { ch: 'y' }, cmd, .SketchRedo)
     }
     if s.screen == "drill" && s.drill_pos < s.drill_queue.len() {
         if !s.drill_flipped {

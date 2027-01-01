@@ -53,6 +53,44 @@ fn main_key(layout: u64) -> ui.Id {
     else { ui.key("root").child("main") }
 }
 
+fn load_sketch_into_state(mut s: State, card_id: i64) {
+    s.sketch_card = card_id
+    let doc = sketch_for(s.lib, card_id)
+    s.sketch_items = move doc.items
+    s.sketch_draft = .None
+    s.sketch_undo = []
+    s.sketch_redo = []
+    s.sketch_dirty_erase = false
+}
+
+fn push_sketch_undo(mut s: State) {
+    if s.sketch_undo.len() >= 50 {
+        let trimmed: Vec<Vec<SketchItem>> = []
+        for i in 1..s.sketch_undo.len() { trimmed.push(s.sketch_undo[i].clone()) }
+        s.sketch_undo = move trimmed
+    }
+    s.sketch_undo.push(s.sketch_items.clone())
+    s.sketch_redo.clear()
+}
+
+fn sketch_target_index(s: State) -> Option<u64> {
+    if s.screen == "detail" && s.selected < s.lib.cards.len() && s.lib.cards[s.selected].kind == "Problem" {
+        return .Some(s.selected)
+    }
+    if s.selected < s.lib.cards.len() && s.lib.cards[s.selected].kind == "Problem" && s.screen == "sketch" {
+        return .Some(s.selected)
+    }
+    if !s.rows.is_empty() {
+        for r in s.rows {
+            if s.lib.cards[r.index].kind == "Problem" { return .Some(r.index) }
+        }
+    }
+    if s.selected < s.lib.cards.len() && s.lib.cards[s.selected].kind == "Problem" {
+        return .Some(s.selected)
+    }
+    .None
+}
+
 fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
     s.day = today()
@@ -420,6 +458,185 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             match saved {
                 .Some(path) => s.status = "Exported JSON to $path"
                 .None => s.status = "Could not export JSON."
+            }
+            return
+        }
+        .OpenSketch(i) => {
+            let target: Option<u64> = if i < s.lib.cards.len() && s.lib.cards[i].kind == "Problem" { .Some(i) } else { sketch_target_index(s) }
+            let .Some(idx) = target else {
+                s.status = "Select a problem first to open its sketch pad."
+                return
+            }
+            s.selected = idx
+            load_sketch_into_state(mut s, s.lib.cards[idx].id)
+            s.screen = "sketch"
+            return
+        }
+        .SketchTool(tool) => { s.sketch_tool = tool % 6; s.sketch_draft = .None; return }
+        .SketchColor(col) => { s.sketch_color = col % 5; return }
+        .SketchLabel(text) => { s.sketch_label = move text; return }
+        .SketchPlaceLabel => {
+            let txt = s.sketch_label.trim()
+            if txt == "" { s.status = "Type a text label first."; return }
+            if s.sketch_card == 0 { return }
+            push_sketch_undo(mut s)
+            let offset = (s.sketch_items.len() % 10).to_f64() * 26.0
+            let col = SKETCH_COLORS[s.sketch_color % 5].clone()
+            s.sketch_items.push(SketchItem {
+                kind: "text", color: move col, width: 2.0,
+                points: [SketchPt { x: 48.0 + offset, y: 48.0 + offset }],
+                text: move txt
+            })
+            save_sketch(s.sketch_card, s.day, s.sketch_items)?
+            s.sketch_label = ""
+            s.status = "Label placed."
+        }
+        .SketchDown(x, y) => {
+            if s.sketch_card == 0 { return }
+            let col = SKETCH_COLORS[s.sketch_color % 5].clone()
+            if s.sketch_tool == SKETCH_TOOL_TEXT {
+                let txt = s.sketch_label.trim()
+                if txt == "" { s.status = "Type a text label in the toolbar first, then click canvas."; return }
+                push_sketch_undo(mut s)
+                s.sketch_items.push(SketchItem {
+                    kind: "text", color: move col, width: 2.0,
+                    points: [SketchPt { x, y }], text: move txt
+                })
+                save_sketch(s.sketch_card, s.day, s.sketch_items)?
+                s.sketch_label = ""
+                s.status = "Label placed."
+            } else if s.sketch_tool == SKETCH_TOOL_ERASE {
+                if erase_sketch_at(s.sketch_items, x, y, 14.0) is .Some(next) {
+                    push_sketch_undo(mut s)
+                    s.sketch_items = move next
+                    s.sketch_dirty_erase = true
+                    save_sketch(s.sketch_card, s.day, s.sketch_items)?
+                }
+                return
+            } else {
+                let kind = if s.sketch_tool == SKETCH_TOOL_PEN { "pen" }
+                    else if s.sketch_tool == SKETCH_TOOL_LINE { "line" }
+                    else if s.sketch_tool == SKETCH_TOOL_RECT { "rect" }
+                    else { "arrow" }
+                s.sketch_draft = .Some(SketchItem {
+                    kind: move kind, color: move col, width: 2.5,
+                    points: [SketchPt { x, y }], text: ""
+                })
+                return
+            }
+        }
+        .SketchMove(x, y) => {
+            if s.sketch_tool == SKETCH_TOOL_ERASE {
+                if erase_sketch_at(s.sketch_items, x, y, 14.0) is .Some(next) {
+                    if !s.sketch_dirty_erase { push_sketch_undo(mut s) }
+                    s.sketch_items = move next
+                    s.sketch_dirty_erase = true
+                }
+                return
+            }
+            if std.mem.replace(mut s.sketch_draft, .None) is .Some(d) {
+                let cur = d.clone()
+                if cur.kind == "pen" {
+                    let n = cur.points.len()
+                    if n == 0 {
+                        cur.points.push(SketchPt { x, y })
+                    } else {
+                        let last = cur.points[n - 1]
+                        let dx = x - last.x
+                        let dy = y - last.y
+                        if dx * dx + dy * dy >= 16.0 {
+                            cur.points.push(SketchPt { x, y })
+                        }
+                    }
+                } else {
+                    if cur.points.len() >= 2 { cur.points[1] = SketchPt { x, y } }
+                    else { cur.points.push(SketchPt { x, y }) }
+                }
+                s.sketch_draft = .Some(move cur)
+            }
+            return
+        }
+        .SketchUp(x, y) => {
+            if s.sketch_tool == SKETCH_TOOL_ERASE {
+                if s.sketch_dirty_erase && s.sketch_card != 0 {
+                    s.sketch_dirty_erase = false
+                    save_sketch(s.sketch_card, s.day, s.sketch_items)?
+                } else {
+                    return
+                }
+            } else if std.mem.replace(mut s.sketch_draft, .None) is .Some(d) {
+                let cur = d.clone()
+                if cur.kind == "pen" {
+                    cur.points.push(SketchPt { x, y })
+                } else if cur.points.len() >= 2 {
+                    cur.points[1] = SketchPt { x, y }
+                } else {
+                    cur.points.push(SketchPt { x, y })
+                }
+                push_sketch_undo(mut s)
+                s.sketch_items.push(move cur)
+                if s.sketch_card != 0 {
+                    save_sketch(s.sketch_card, s.day, s.sketch_items)?
+                }
+            } else {
+                return
+            }
+        }
+        .SketchUndo => {
+            if s.sketch_undo.is_empty() { return }
+            let last = s.sketch_undo.len() - 1
+            let prev = s.sketch_undo[last].clone()
+            let trimmed: Vec<Vec<SketchItem>> = []
+            for i in 0..last { trimmed.push(s.sketch_undo[i].clone()) }
+            s.sketch_undo = move trimmed
+            s.sketch_redo.push(s.sketch_items.clone())
+            s.sketch_items = move prev
+            if s.sketch_card != 0 { save_sketch(s.sketch_card, s.day, s.sketch_items)? }
+        }
+        .SketchRedo => {
+            if s.sketch_redo.is_empty() { return }
+            let last = s.sketch_redo.len() - 1
+            let next = s.sketch_redo[last].clone()
+            let trimmed: Vec<Vec<SketchItem>> = []
+            for i in 0..last { trimmed.push(s.sketch_redo[i].clone()) }
+            s.sketch_redo = move trimmed
+            s.sketch_undo.push(s.sketch_items.clone())
+            s.sketch_items = move next
+            if s.sketch_card != 0 { save_sketch(s.sketch_card, s.day, s.sketch_items)? }
+        }
+        .SketchClear => {
+            if s.sketch_items.is_empty() { return }
+            push_sketch_undo(mut s)
+            s.sketch_items.clear()
+            s.sketch_draft = .None
+            if s.sketch_card != 0 { save_sketch(s.sketch_card, s.day, s.sketch_items)? }
+            s.status = "Sketch cleared (Ctrl+Z to undo)."
+        }
+        .SketchExportSvg => {
+            if s.sketch_card == 0 { return }
+            let home = std.os.env("HOME") ?? ""
+            if !home.starts_with("/") { s.status = "Cannot find HOME directory."; return }
+            let name = if card_index(s.lib, s.sketch_card) is .Some(ci) { s.lib.cards[ci].link.clone() } else { "sketch-${s.sketch_card}" }
+            let doc = SketchDoc { version: 1, width: SKETCH_W, height: SKETCH_H, items: s.sketch_items.clone() }
+            let res: Option<(str, Option<str>)> = try export_sketch_svg_and_png(home, name, doc)
+            match res {
+                .Some((svg_p, .Some(png_p))) => s.status = "Exported SVG & PNG to $png_p"
+                .Some((svg_p, .None)) => s.status = "Exported SVG to $svg_p (install rsvg-convert for PNG)"
+                .None => s.status = "Could not export sketch SVG/PNG."
+            }
+            return
+        }
+        .SketchExportExcalidraw => {
+            if s.sketch_card == 0 { return }
+            let home = std.os.env("HOME") ?? ""
+            if !home.starts_with("/") { s.status = "Cannot find HOME directory."; return }
+            let name = if card_index(s.lib, s.sketch_card) is .Some(ci) { s.lib.cards[ci].link.clone() } else { "sketch-${s.sketch_card}" }
+            let doc = SketchDoc { version: 1, width: SKETCH_W, height: SKETCH_H, items: s.sketch_items.clone() }
+            let now_ms = (std.sys.Clock.now() / 1000000).to_i64()
+            let saved: Option<str> = try export_sketch_excalidraw_file(home, name, doc, now_ms)
+            match saved {
+                .Some(path) => s.status = "Exported Excalidraw scene to $path"
+                .None => s.status = "Could not export .excalidraw file."
             }
             return
         }
