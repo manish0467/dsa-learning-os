@@ -356,6 +356,64 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             s.cf_offset = 0
             s.status = "Cached $count Codeforces problems for today."
         }
+        .OpenContest => {
+            s.contest_platform = 0
+            s.contest_date = format_ymd(s.day)
+            s.contest_name = ""
+            s.contest_solved = ""
+            s.contest_rank = ""
+            s.contest_delta = ""
+            s.contest_unsolved = ""
+            s.screen = "contest"
+            cmds.focus(main_key(s.layout).child("${s.page}-contest-${s.offset}").child("content").child("contest-card").child("ct-name"))
+            return
+        }
+        .ContestPlatform(p) => { s.contest_platform = p % 3; return }
+        .ContestDate(text) => { s.contest_date = move text; return }
+        .ContestName(text) => { s.contest_name = move text; return }
+        .ContestSolved(text) => { s.contest_solved = move text; return }
+        .ContestRank(text) => { s.contest_rank = move text; return }
+        .ContestDelta(text) => { s.contest_delta = move text; return }
+        .ContestUnsolved(text) => { s.contest_unsolved = move text; return }
+        .ContestSave => {
+            let name = s.contest_name.trim()
+            if name == "" { s.status = "Enter a contest name."; return }
+            let .Some(cday) = parse_ymd(s.contest_date) else {
+                s.status = "Date must be YYYY-MM-DD."
+                return
+            }
+            let solved = if s.contest_solved.trim() == "" { 0 } else { (std.num.parse_i64(s.contest_solved.trim()) ?? -1) }
+            if solved < 0 { s.status = "Solved count must be a whole number."; return }
+            let rank = if s.contest_rank.trim() == "" { 0 } else { (std.num.parse_i64(s.contest_rank.trim()) ?? -1) }
+            if rank < 0 { s.status = "Rank must be a whole number."; return }
+            let delta_raw = s.contest_delta.trim().replace("+", "")
+            let delta: Option<i64> = if delta_raw == "" { .Some(0) } else { try std.num.parse_i64(delta_raw) }
+            let .Some(rating_delta) = delta else {
+                s.status = "Rating change must be an integer (e.g. +35 or -12)."
+                return
+            }
+            let items = parse_upsolve_list(s.contest_unsolved)
+            let up_count = items.len()
+            let platform = PLATFORMS[s.contest_platform % 3].clone()
+            let _ = save_contest(cday, platform, name, solved, rank, rating_delta, items)?
+            s.contest_name = ""
+            s.contest_solved = ""
+            s.contest_rank = ""
+            s.contest_delta = ""
+            s.contest_unsolved = ""
+            s.status = if up_count > 0 { "Contest logged with $up_count upsolve(s) queued for Today." } else { "Contest logged." }
+        }
+        .UpsolveDone(id) => {
+            mark_upsolve_done(id, s.day)?
+            s.status = "Marked upsolved."
+        }
+        .OpenUrl(url) => {
+            if !url.starts_with("https://") { s.status = "Invalid link."; return }
+            let cmd = std.sys.argv_command(["xdg-open", move url])
+            let opened: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+            if opened.is_none() { s.status = "Could not open the link with xdg-open." }
+            return
+        }
         .Pass => {
             save_check(s.lib.cards[s.check_topic].id, s.day, s.check_a, s.check_b, true)?
             s.screen = "list"

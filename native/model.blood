@@ -28,7 +28,10 @@ pub enum Msg {
     StartMock, MockTick(u64), MockSlot(u64), MockCheck(u64), MockHint, MockSolution,
     MockMinutes(str), MockPattern(str), MockRecord,
     OpenWeekly, ExportWeekly,
-    OpenCfQueue, CfTag(str), CfSync, CfSelect(u64), CfMove(i64), CfOpen(u64), CfOffset(u64)
+    OpenCfQueue, CfTag(str), CfSync, CfSelect(u64), CfMove(i64), CfOpen(u64), CfOffset(u64),
+    OpenContest, ContestPlatform(u64), ContestDate(str), ContestName(str),
+    ContestSolved(str), ContestRank(str), ContestDelta(str), ContestUnsolved(str),
+    ContestSave, UpsolveDone(i64), OpenUrl(str)
 }
 
 pub struct Item {
@@ -99,6 +102,13 @@ pub struct State {
     cf_tag: str = ""
     cf_selected: u64 = 0
     cf_offset: u64 = 0
+    contest_platform: u64 = 0
+    contest_date: str = ""
+    contest_name: str = ""
+    contest_solved: str = ""
+    contest_rank: str = ""
+    contest_delta: str = ""
+    contest_unsolved: str = ""
 }
 
 pub fn stage(c: Card) -> str {

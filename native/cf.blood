@@ -212,3 +212,92 @@ test "CF practice queue parses problemset, caches daily, filters by rating range
         assert rated.len() == 1 && rated[0].contest_id == 1902
     }
 }
+
+pub const PLATFORMS: [str; 3] = ["LeetCode", "Codeforces", "CodeChef"]
+
+pub struct UpsolveDraft {
+    title: str
+    link: str
+}
+
+pub fn parse_ymd(raw: str) -> Option<i64> {
+    let parsed: Option<std.time.Date> = try std.time.parse_date(raw.trim())
+    match parsed {
+        .Some(d) => .Some(std.time.days_from_civil(d))
+        .None => .None
+    }
+}
+
+pub fn parse_upsolve_list(raw: str) -> Vec<UpsolveDraft> {
+    let out: Vec<UpsolveDraft> = []
+    for line in raw.lines() {
+        for part in line.split(",") {
+            let seg = part.trim()
+            if seg == "" { continue }
+            let bits = seg.split("|")
+            let title = bits[0].trim()
+            if title == "" { continue }
+            let link = if bits.len() >= 2 { bits[1].trim() } else { "" }
+            let clean_link = if link.starts_with("https://") { move link } else { "" }
+            out.push(UpsolveDraft { title: move title, link: move clean_link })
+        }
+    }
+    move out
+}
+
+pub fn save_contest(day: i64, platform: str, name: str, solved: i64, rank: i64, rating_delta: i64, items: Vec<UpsolveDraft>) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.tx_write(|mut tx: sql.Tx| {
+        let _ = tx.exec(sql"INSERT INTO contests(day,platform,name,solved,rank,rating_delta) VALUES($day,$platform,$name,$solved,$rank,$rating_delta)")?
+        let cid = tx.scalar<i64>(sql"SELECT max(id) FROM contests")?
+        for item in items {
+            let _ = tx.exec(sql"INSERT INTO upsolves(contest_id,platform,title,link,done,day) VALUES($cid,$platform,${item.title},${item.link},0,0)")?
+        }
+        cid
+    })?
+}
+
+pub fn mark_upsolve_done(id: i64, day: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"UPDATE upsolves SET done=1, day=$day WHERE id=$id".exec()?
+}
+
+pub fn pending_upsolves(lib: Library, query: str) -> Vec<Upsolve> {
+    let q = std.text.ascii_lower_str(query.trim())
+    let out: Vec<Upsolve> = []
+    for u in lib.upsolves {
+        if u.done != 0 { continue }
+        if q != "" && !std.text.ascii_lower_str("${u.title} ${u.platform} ${u.link}").contains(q) { continue }
+        out.push(u.clone())
+    }
+    move out
+}
+
+test "contest log stores LeetCode/CF/CodeChef contests and queues unsolved problems for upsolve" {
+    assert parse_ymd("2027-03-01") == .Some(20878)
+    assert parse_ymd("not-a-date").is_none()
+    let drafts = parse_upsolve_list("1900D | https://codeforces.com/problemset/problem/1900/D, 1900E\nQ4 | invalid-url")
+    assert drafts.len() == 3
+    assert drafts[0].title == "1900D"
+    assert drafts[0].link == "https://codeforces.com/problemset/problem/1900/D"
+    assert drafts[1].title == "1900E"
+    assert drafts[1].link == ""
+    assert drafts[2].title == "Q4"
+    assert drafts[2].link == ""
+
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        let cid = save_contest(20878, "Codeforces", "Round 999", 3, 1450, 42, drafts)?
+        assert cid > 0
+        let lib = load()?
+        assert lib.contests.len() == 1
+        assert lib.contests[0].platform == "Codeforces"
+        assert lib.contests[0].rating_delta == 42
+        let pending = pending_upsolves(lib, "")
+        assert pending.len() == 3
+        assert pending_upsolves(lib, "1900D").len() == 1
+        mark_upsolve_done(pending[0].id, 20879)?
+        let after = load()?
+        let rest = pending_upsolves(after, "")
+        assert rest.len() == 2
+        assert rest[0].title == "1900E"
+    }
+}
