@@ -745,21 +745,20 @@ fn activity(s: State, mut v: ui.View<Msg>) {
         }
     }
     v.col("cf-card", ui.Box { gap: 8.0, style: card_st }) { mut v =>
-        bold_text(mut v, "Codeforces rating", t.ink, 15.0)
-        if s.lib.ratings.is_empty() {
-            text(mut v, "Run dsaos cf HANDLE to store public rating history.", t.dim, 13.0)
+        bold_text(mut v, "Codeforces", t.ink, 15.0)
+        if s.lib.ratings.is_empty() && s.lib.cf_solved.is_empty() && s.lib.cf_handle == "" {
+            text(mut v, "Run dsaos cf HANDLE to sync rating history and solved problems.", t.dim, 13.0)
         } else {
             let latest = latest_rating(s.lib)
             let who = if s.lib.cf_handle == "" { "Codeforces" } else { s.lib.cf_handle.clone() }
-            mono(mut v, "$who · latest $latest · ${checkpoint_label(latest)}", t.ink, 13.5)
+            let rate_txt = if latest > 0 { "latest $latest · ${checkpoint_label(latest)}" } else { "unrated · ${checkpoint_label(0)}" }
+            mono(mut v, "$who · $rate_txt · ${s.lib.cf_solved.len()} solved", t.ink, 13.5)
             text(mut v, "Checkpoints: 1200 ~Sep 2027 · 1400 ~Dec 2027 · 1600 ~Mar 2028 · 1900 ~Jun 2028", t.dim, 12.5)
-            let shown: u64 = 0
             let n = s.lib.ratings.len()
             let start = if n > 8 { n - 8 } else { 0 }
             for i in start..n {
                 let r = s.lib.ratings[i]
                 mono(mut v, "${r.rating}  ${r.name}", t.dim, 12.0)
-                shown += 1
             }
         }
     }

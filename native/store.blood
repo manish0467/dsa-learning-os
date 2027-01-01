@@ -83,6 +83,17 @@ pub struct PatternDrill {
 }
 
 @derive(sql.Row)
+pub struct CfSolved {
+    handle: str
+    contest_id: i64
+    idx: str
+    name: str
+    rating: i64
+    tags: str
+    verdict: str
+}
+
+@derive(sql.Row)
 struct TextPref {
     k: str
     v: str
@@ -97,6 +108,7 @@ pub struct Library {
     ratings: Vec<Rating> = []
     checks: Vec<CheckRun> = []
     drills: Vec<PatternDrill> = []
+    cf_solved: Vec<CfSolved> = []
     cf_handle: str = ""
 }
 
@@ -174,6 +186,16 @@ pub fn migrate() needs { sql.Db } fails { sql.Error } {
             interval INTEGER NOT NULL DEFAULT 0,
             reps INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS cf_solved(
+            handle TEXT NOT NULL,
+            contest_id INTEGER NOT NULL,
+            idx TEXT NOT NULL,
+            name TEXT NOT NULL DEFAULT '',
+            rating INTEGER NOT NULL DEFAULT 0,
+            tags TEXT NOT NULL DEFAULT '',
+            verdict TEXT NOT NULL DEFAULT 'OK',
+            PRIMARY KEY(handle, contest_id, idx)
+        );
     """)?
     let has_mock: Option<i64> = try sql"SELECT count(mock) FROM attempts".scalar<i64>()
     if has_mock.is_none() {
@@ -221,6 +243,7 @@ pub fn load() -> Library needs { sql.Db } fails { sql.Error } {
         ratings: sql"SELECT * FROM cf_ratings ORDER BY at, contest_id".query_as<Rating>()?
         checks: sql"SELECT * FROM checks ORDER BY id DESC".query_as<CheckRun>()?
         drills: sql"SELECT * FROM pattern_drills ORDER BY due, card".query_as<PatternDrill>()?
+        cf_solved: sql"SELECT handle, contest_id, idx, name, rating, tags, verdict FROM cf_solved ORDER BY rating DESC, contest_id DESC, idx".query_as<CfSolved>()?
         cf_handle: get_text("cf_handle", "")
     }
 }
@@ -338,6 +361,7 @@ test "migration is additive and idempotent" {
         assert sql"SELECT count(*) FROM cf_ratings".scalar<i64>()? == 0
         assert sql"SELECT count(*) FROM checks".scalar<i64>()? == 0
         assert sql"SELECT count(*) FROM pattern_drills".scalar<i64>()? == 0
+        assert sql"SELECT count(*) FROM cf_solved".scalar<i64>()? == 0
     }
 }
 

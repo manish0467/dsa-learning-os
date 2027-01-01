@@ -393,12 +393,11 @@ fn dispatch(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
     refresh(mut s)
 }
 
-fn fetch_cf(handle: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
-    let url = "https://codeforces.com/api/user.rating?handle=$handle"
+fn fetch_url(url: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
     let cmd = std.sys.command("curl")
     std.sys.arg(mut cmd, "-fsS")
     std.sys.arg(mut cmd, "--max-time")
-    std.sys.arg(mut cmd, "20")
+    std.sys.arg(mut cmd, "25")
     std.sys.arg(mut cmd, "-A")
     std.sys.arg(mut cmd, "dsaos")
     std.sys.arg(mut cmd, url)
@@ -410,19 +409,42 @@ fn run_cf(handle: str) -> u8 needs { sql.Db, std.sys.Process, std.sys.Stdio } fa
         std.sys.Stdio.eprintln("Use a Codeforces handle: 3–24 letters, digits, _ or -.")
         return 1
     }
-    let body: Option<str> = try fetch_cf(handle.trim())
-    let .Some(text) = body else {
-        std.sys.Stdio.eprintln("Could not fetch Codeforces ratings. Check the handle and network.")
+    let h = handle.trim()
+    let rating_body: Option<str> = try fetch_url("https://codeforces.com/api/user.rating?handle=$h")
+    let status_body: Option<str> = try fetch_url("https://codeforces.com/api/user.status?handle=$h")
+    let got_rating = false
+    let latest: i64 = 0
+    if rating_body is .Some(rtext) {
+        let parsed: Option<Vec<CfRow>> = try parse_cf_ratings_opt(rtext)
+        if parsed is .Some(history) {
+            got_rating = true
+            if !history.is_empty() {
+                latest = history[history.len() - 1].rating
+                store_ratings(h, history)?
+            } else {
+                set_text("cf_handle", h)?
+            }
+        }
+    }
+    let got_status = false
+    let solved_count: u64 = 0
+    if status_body is .Some(stext) {
+        let parsed: Option<Vec<CfSolvedRow>> = try parse_cf_status(stext)
+        if parsed is .Some(solved) {
+            got_status = true
+            solved_count = solved.len()
+            store_cf_solved(h, solved)?
+        }
+    }
+    if !got_rating && !got_status {
+        std.sys.Stdio.eprintln("Could not fetch Codeforces data. Check the handle and network.")
         return 1
     }
-    let rows: Option<Vec<CfRow>> = try parse_cf(text)
-    let .Some(history) = rows else {
-        std.sys.Stdio.eprintln("Codeforces returned no rating history for that handle.")
-        return 1
+    if latest > 0 {
+        std.sys.Stdio.write_out("$latest ($solved_count solved)\n")?
+    } else {
+        std.sys.Stdio.write_out("unrated ($solved_count solved)\n")?
     }
-    store_ratings(handle.trim(), history)?
-    let latest = history[history.len() - 1].rating
-    std.sys.Stdio.write_out("$latest\n")?
     0
 }
 

@@ -1,0 +1,111 @@
+namespace dsaos
+
+pub struct CfSolvedRow {
+    contest_id: i64
+    idx: str
+    name: str
+    rating: i64
+    tags: str
+    verdict: str
+}
+
+pub fn parse_cf_ratings_opt(body: str) -> Vec<CfRow> fails { std.json.Bad, std.Malformed } {
+    let cur = std.json.Cursor.new(std.bytes.of_str(body))
+    let status = cur.field("status")?.as_str()?
+    if status != "OK" { fail std.Malformed { at: 0 } }
+    let result = cur.field("result")?
+    let rows: Vec<CfRow> = []
+    while result.next_elem()? is .Some(item) {
+        rows.push(CfRow {
+            contest_id: item.i64_or("contestId", 0)?
+            name: item.str_or("contestName", "")?
+            rating: item.i64_or("newRating", 0)?
+            at: item.i64_or("ratingUpdateTimeSeconds", 0)?
+        })
+    }
+    move rows
+}
+
+fn parse_tags_csv(prob: std.json.Cursor) -> str fails { std.json.Bad } {
+    let tags: Vec<str> = []
+    if prob.opt_field("tags")? is .Some(tcur) {
+        let cur = tcur
+        while cur.next_elem()? is .Some(t) {
+            let s = t.as_str()?
+            if s != "" { tags.push(move s) }
+        }
+    }
+    std.text.join(tags, ", ")
+}
+
+pub fn parse_cf_status(body: str) -> Vec<CfSolvedRow> fails { std.json.Bad, std.Malformed } {
+    let cur = std.json.Cursor.new(std.bytes.of_str(body))
+    let status = cur.field("status")?.as_str()?
+    if status != "OK" { fail std.Malformed { at: 0 } }
+    let result = cur.field("result")?
+    let seen: Set<str> = Set.new()
+    let rows: Vec<CfSolvedRow> = []
+    while result.next_elem()? is .Some(item) {
+        let verdict = item.str_or("verdict", "")?
+        if verdict != "OK" { continue }
+        let prob = item.field("problem")?
+        let fallback_cid = item.i64_or("contestId", 0)?
+        let contest_id = prob.i64_or("contestId", fallback_cid)?
+        let idx = prob.str_or("index", "")?
+        let name = prob.str_or("name", "")?
+        if contest_id <= 0 || idx == "" || name == "" { continue }
+        let key = "$contest_id:$idx"
+        if seen.contains(key) { continue }
+        seen.insert(move key)
+        let rating = prob.i64_or("rating", 0)?
+        let tags = parse_tags_csv(prob)?
+        rows.push(CfSolvedRow {
+            contest_id
+            idx: move idx
+            name: move name
+            rating
+            tags: move tags
+            verdict: "OK"
+        })
+    }
+    move rows
+}
+
+pub fn store_cf_solved(handle: str, rows: Vec<CfSolvedRow>) needs { sql.Db } fails { sql.Error } {
+    sql.tx_write(|mut tx: sql.Tx| {
+        for r in rows {
+            let _ = tx.exec(sql"INSERT INTO cf_solved(handle,contest_id,idx,name,rating,tags,verdict) VALUES($handle,${r.contest_id},${r.idx},${r.name},${r.rating},${r.tags},${r.verdict}) ON CONFLICT(handle,contest_id,idx) DO UPDATE SET name=excluded.name, rating=excluded.rating, tags=excluded.tags, verdict=excluded.verdict")?
+        }
+    })?
+    set_text("cf_handle", handle)?
+}
+
+test "CF status JSON extracts OK solved problems, tags, and stores handle" {
+    let body = "{\"status\":\"OK\",\"result\":[{\"contestId\":1000,\"verdict\":\"WRONG_ANSWER\",\"problem\":{\"contestId\":1000,\"index\":\"A\",\"name\":\"Skip Me\",\"rating\":800,\"tags\":[\"greedy\"]}},{\"contestId\":1000,\"verdict\":\"OK\",\"problem\":{\"contestId\":1000,\"index\":\"A\",\"name\":\"First\",\"rating\":800,\"tags\":[\"greedy\",\"math\"]}},{\"contestId\":1000,\"verdict\":\"OK\",\"problem\":{\"contestId\":1000,\"index\":\"A\",\"name\":\"First\",\"rating\":800,\"tags\":[\"greedy\",\"math\"]}},{\"contestId\":1001,\"verdict\":\"OK\",\"problem\":{\"contestId\":1001,\"index\":\"C\",\"name\":\"Unrated\",\"tags\":[\"dp\"]}}]}"
+    let rows = parse_cf_status(body)?
+    assert rows.len() == 2
+    assert rows[0].contest_id == 1000
+    assert rows[0].idx == "A"
+    assert rows[0].name == "First"
+    assert rows[0].rating == 800
+    assert rows[0].tags == "greedy, math"
+    assert rows[0].verdict == "OK"
+    assert rows[1].contest_id == 1001
+    assert rows[1].rating == 0
+    assert rows[1].tags == "dp"
+
+    let empty_ratings = parse_cf_ratings_opt("{\"status\":\"OK\",\"result\":[]}")?
+    assert empty_ratings.is_empty()
+
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        setup()?
+        store_cf_solved("newbie_user", rows)?
+        store_cf_solved("newbie_user", rows)?
+        let lib = load()?
+        assert lib.cf_solved.len() == 2
+        assert lib.cf_handle == "newbie_user"
+        assert get_text("cf_handle", "") == "newbie_user"
+        assert lib.cf_solved[0].rating == 800
+        assert lib.cf_solved[0].verdict == "OK"
+    }
+}
